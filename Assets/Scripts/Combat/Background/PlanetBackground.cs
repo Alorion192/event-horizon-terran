@@ -81,7 +81,7 @@ namespace Combat.Background
             if (_runtimeTerranMaterial.mainTexture != null)
                 _runtimeTerranMaterial.mainTexture.wrapMode = TextureWrapMode.Repeat;
 
-            _runtimeTerranMaterial.color = Color.white;
+            _runtimeTerranMaterial.color = source.color;
             SetSharedMaterial(_runtimeTerranMaterial);
         }
 
