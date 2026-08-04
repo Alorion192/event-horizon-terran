@@ -4,7 +4,7 @@ using ViewModel.Skills;
 
 [CustomEditor(typeof(SkillTreeNode))]
 [CanEditMultipleObjects]
-public class SkillTreeNodeEditor : Editor
+public class SkillTreeNodeEditor : UnityEditor.Editor
 {
     public override void OnInspectorGUI()
     {
