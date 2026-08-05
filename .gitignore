@@ -63,3 +63,5 @@ ExportedObj/
 # Builds
 *.apk
 *.aab
+/Assets/TerranBiomes/Generated/
+/Assets/TerranBiomes/Generated.meta
