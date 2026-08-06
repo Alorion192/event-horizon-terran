@@ -17,6 +17,14 @@ namespace TerranBiomes.Procedural
         Forest = 2
     }
 
+    public struct TerranVegetationSample
+    {
+        public TerranVegetationKind Kind;
+        public float Score;
+        public float Brightness;
+        public byte MaskValue;
+    }
+
     public struct TerranLandscapeStatistics
     {
         public int MeadowPixels;
@@ -27,10 +35,6 @@ namespace TerranBiomes.Procedural
             MeadowPixels + MixedPixels + ForestPixels;
     }
 
-    /// <summary>
-    /// Создаёт бесшовную карту растительного покрова.
-    /// Сейчас вся карта считается континентальной сушей.
-    /// </summary>
     public static class TerranLandscapeMapGenerator
     {
         private static readonly Color MeadowColor =
@@ -41,6 +45,65 @@ namespace TerranBiomes.Procedural
 
         private static readonly Color ForestColor =
             new Color(0.10f, 0.27f, 0.13f, 1f);
+
+        public static TerranVegetationSample Sample(
+            float u,
+            float v,
+            int seed,
+            TerranVegetationProfile profile)
+        {
+            float macro = PeriodicPerlinNoise2D.Fractal(
+                u,
+                v,
+                seed + 101,
+                2,
+                2,
+                0.55f);
+
+            float vegetation =
+                PeriodicPerlinNoise2D.Fractal(
+                    u,
+                    v,
+                    seed + 211,
+                    4,
+                    3,
+                    0.52f);
+
+            float score = Mathf.Clamp01(
+                vegetation * 0.78f +
+                macro * 0.22f +
+                GetProfileBias(profile));
+
+            TerranVegetationKind kind;
+            byte maskValue;
+
+            if (score < 0.43f)
+            {
+                kind = TerranVegetationKind.Meadow;
+                maskValue = 85;
+            }
+            else if (score < 0.60f)
+            {
+                kind = TerranVegetationKind.Mixed;
+                maskValue = 170;
+            }
+            else
+            {
+                kind = TerranVegetationKind.Forest;
+                maskValue = 255;
+            }
+
+            return new TerranVegetationSample
+            {
+                Kind = kind,
+                Score = score,
+                Brightness = Mathf.Lerp(
+                    0.94f,
+                    1.06f,
+                    macro),
+                MaskValue = maskValue
+            };
+        }
 
         public static Color32[] GenerateContinentalSummer(
             int size,
@@ -58,8 +121,6 @@ namespace TerranBiomes.Procedural
             Color32[] pixels = new Color32[size * size];
             statistics = default(TerranLandscapeStatistics);
 
-            float profileBias = GetProfileBias(profile);
-
             for (int y = 0; y < size; y++)
             {
                 float v = (y + 0.5f) / size;
@@ -68,102 +129,85 @@ namespace TerranBiomes.Procedural
                 {
                     float u = (x + 0.5f) / size;
 
-                    // Крупные природные области.
-                    float macro = PeriodicPerlinNoise2D.Fractal(
-                        u,
-                        v,
-                        seed + 101,
-                        2,
-                        2,
-                        0.55f);
+                    TerranVegetationSample sample =
+                        Sample(u, v, seed, profile);
 
-                    // Распределение лесов и лугов.
-                    float vegetation =
-                        PeriodicPerlinNoise2D.Fractal(
-                            u,
-                            v,
-                            seed + 211,
-                            4,
-                            3,
-                            0.52f);
+                    pixels[y * size + x] =
+                        GetPreviewColor(sample);
 
-                    float vegetationScore = Mathf.Clamp01(
-                        vegetation * 0.78f +
-                        macro * 0.22f +
-                        profileBias);
-
-                    TerranVegetationKind kind;
-                    Color color;
-
-                    if (vegetationScore < 0.43f)
-                    {
-                        kind = TerranVegetationKind.Meadow;
-
-                        color = Color.Lerp(
-                            MeadowColor,
-                            MixedColor,
-                            Mathf.InverseLerp(
-                                0.24f,
-                                0.51f,
-                                vegetationScore));
-                    }
-                    else if (vegetationScore < 0.60f)
-                    {
-                        kind = TerranVegetationKind.Mixed;
-
-                        color = Color.Lerp(
-                            MeadowColor,
-                            ForestColor,
-                            Mathf.InverseLerp(
-                                0.40f,
-                                0.65f,
-                                vegetationScore));
-                    }
-                    else
-                    {
-                        kind = TerranVegetationKind.Forest;
-
-                        color = Color.Lerp(
-                            MixedColor,
-                            ForestColor,
-                            Mathf.InverseLerp(
-                                0.55f,
-                                0.78f,
-                                vegetationScore));
-                    }
-
-                    // Используем уже вычисленный macro:
-                    // отдельный шум яркости больше не нужен.
-                    float brightness = Mathf.Lerp(
-                        0.94f,
-                        1.06f,
-                        macro);
-
-                    color.r *= brightness;
-                    color.g *= brightness;
-                    color.b *= brightness;
-                    color.a = 1f;
-
-                    pixels[y * size + x] = (Color32)color;
-
-                    switch (kind)
-                    {
-                        case TerranVegetationKind.Meadow:
-                            statistics.MeadowPixels++;
-                            break;
-
-                        case TerranVegetationKind.Mixed:
-                            statistics.MixedPixels++;
-                            break;
-
-                        case TerranVegetationKind.Forest:
-                            statistics.ForestPixels++;
-                            break;
-                    }
+                    AddStatistics(
+                        sample.Kind,
+                        ref statistics);
                 }
             }
 
             return pixels;
+        }
+
+        private static Color32 GetPreviewColor(
+            TerranVegetationSample sample)
+        {
+            Color color;
+
+            switch (sample.Kind)
+            {
+                case TerranVegetationKind.Meadow:
+                    color = Color.Lerp(
+                        MeadowColor,
+                        MixedColor,
+                        Mathf.InverseLerp(
+                            0.24f,
+                            0.51f,
+                            sample.Score));
+                    break;
+
+                case TerranVegetationKind.Forest:
+                    color = Color.Lerp(
+                        MixedColor,
+                        ForestColor,
+                        Mathf.InverseLerp(
+                            0.55f,
+                            0.78f,
+                            sample.Score));
+                    break;
+
+                default:
+                    color = Color.Lerp(
+                        MeadowColor,
+                        ForestColor,
+                        Mathf.InverseLerp(
+                            0.40f,
+                            0.65f,
+                            sample.Score));
+                    break;
+            }
+
+            color.r *= sample.Brightness;
+            color.g *= sample.Brightness;
+            color.b *= sample.Brightness;
+            color.a = 1f;
+
+            return (Color32)color;
+        }
+
+        private static void AddStatistics(
+            TerranVegetationKind kind,
+            ref TerranLandscapeStatistics statistics)
+        {
+            switch (kind)
+            {
+                case TerranVegetationKind.Meadow:
+                    statistics.MeadowPixels++;
+                    break;
+
+                case TerranVegetationKind.Mixed:
+                    statistics.MixedPixels++;
+                    break;
+
+                case TerranVegetationKind.Forest:
+                    statistics.ForestPixels++;
+                    break;
+            }
         }
 
         private static float GetProfileBias(
