@@ -8,7 +8,8 @@ namespace TerranBiomes.Procedural
             int size,
             int seed,
             TerranWorldLayout layout,
-            TerranVegetationProfile vegetationProfile)
+            TerranVegetationProfile vegetationProfile,
+            bool includeRiver = false)
         {
             if (size < 2)
             {
@@ -23,6 +24,18 @@ namespace TerranBiomes.Procedural
                     seed + 7919,
                     layout,
                     out TerranWorldLayoutStatistics layoutStats);
+
+            TerranRiverMap river = null;
+
+            // Пока реки разрешены только на полностью
+            // континентальной поверхности.
+            if (includeRiver &&
+                layout == TerranWorldLayout.Continental)
+            {
+                river = TerranRiverMapGenerator.Generate(
+                    size,
+                    seed + 15401);
+            }
 
             int pixelCount = size * size;
 
@@ -66,6 +79,36 @@ namespace TerranBiomes.Procedural
                             waterMask[index] = 96;
                             spawnMask[index] = 160;
                             continue;
+                    }
+
+                    // Континентальная река накладывается
+                    // только на полноценную сушу.
+                    if (river != null)
+                    {
+                        byte riverWater =
+                            river.WaterMask[index];
+
+                        byte riverSpawn =
+                            river.SpawnMask[index];
+
+                        if (riverWater > waterMask[index])
+                        {
+                            waterMask[index] =
+                                riverWater;
+                        }
+
+                        if (riverSpawn > spawnMask[index])
+                        {
+                            spawnMask[index] =
+                                riverSpawn;
+                        }
+
+                        // Внутри основной части русла
+                        // растительность не вычисляем.
+                        if (riverWater >= 128)
+                        {
+                            continue;
+                        }
                     }
 
                     float u = (x + 0.5f) / size;

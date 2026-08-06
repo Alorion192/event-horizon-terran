@@ -52,6 +52,9 @@ namespace TerranBiomes.Editor
         private static void GenerateLayout(
             TerranWorldLayout layout)
         {
+            bool includeRiver =
+                layout == TerranWorldLayout.Continental;
+
             Stopwatch stopwatch = Stopwatch.StartNew();
 
             TerranGeneratedMap map =
@@ -59,7 +62,8 @@ namespace TerranBiomes.Editor
                     Size,
                     Seed,
                     layout,
-                    TerranVegetationProfile.Mixed);
+                    TerranVegetationProfile.Mixed,
+                    includeRiver);
 
             stopwatch.Stop();
 
@@ -114,6 +118,35 @@ namespace TerranBiomes.Editor
             float memoryKilobytes =
                 total * 4f / 1024f;
 
+            int visualWaterPixels =
+                CountMaskAtLeast(
+                    map.WaterMask,
+                    128);
+
+            int spawnBufferPixels =
+                CountMaskEqual(
+                    map.SpawnMask,
+                    160);
+
+            int blockedPixels =
+                CountMaskEqual(
+                    map.SpawnMask,
+                    255);
+
+            string hydrologyInfo =
+                includeRiver
+                    ? " River water=" +
+                      (visualWaterPixels / total * 100f)
+                          .ToString("0.0") +
+                      "%, Spawn buffer=" +
+                      (spawnBufferPixels / total * 100f)
+                          .ToString("0.0") +
+                      "%, Blocked=" +
+                      (blockedPixels / total * 100f)
+                          .ToString("0.0") +
+                      "%."
+                    : string.Empty;
+
             Debug.Log(
                 "[Terran Optimized] " +
                 layout +
@@ -131,7 +164,9 @@ namespace TerranBiomes.Editor
                 "%, Land=" +
                 (stats.LandPixels / total * 100f)
                     .ToString("0.0") +
-                "%. Runtime masks=" +
+                "%." +
+                hydrologyInfo +
+                " Runtime masks=" +
                 memoryKilobytes.ToString("0") +
                 " KiB.");
         }
@@ -163,18 +198,28 @@ namespace TerranBiomes.Editor
                 byte vegetation =
                     map.VegetationMask[i];
 
+                Color32 landColor;
+
                 if (vegetation <= 85)
                 {
-                    pixels[i] = MeadowColor;
+                    landColor = MeadowColor;
                 }
                 else if (vegetation <= 170)
                 {
-                    pixels[i] = MixedColor;
+                    landColor = MixedColor;
                 }
                 else
                 {
-                    pixels[i] = ForestColor;
+                    landColor = ForestColor;
                 }
+
+                float water =
+                    map.WaterMask[i] / 255f;
+
+                pixels[i] = Color32.Lerp(
+                    landColor,
+                    WaterColor,
+                    water);
             }
 
             return pixels;
@@ -201,13 +246,48 @@ namespace TerranBiomes.Editor
             return pixels;
         }
 
+        private static int CountMaskAtLeast(
+            byte[] mask,
+            byte threshold)
+        {
+            int count = 0;
+
+            for (int i = 0; i < mask.Length; i++)
+            {
+                if (mask[i] >= threshold)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        private static int CountMaskEqual(
+            byte[] mask,
+            byte value)
+        {
+            int count = 0;
+
+            for (int i = 0; i < mask.Length; i++)
+            {
+                if (mask[i] == value)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
         private static Color32[] RepeatTwoByTwo(
             Color32[] source)
         {
             int repeatedSize = Size * 2;
 
             Color32[] repeated =
-                new Color32[repeatedSize * repeatedSize];
+                new Color32[
+                    repeatedSize * repeatedSize];
 
             for (int y = 0; y < repeatedSize; y++)
             {
@@ -217,8 +297,10 @@ namespace TerranBiomes.Editor
                 {
                     int sourceX = x % Size;
 
-                    repeated[y * repeatedSize + x] =
-                        source[sourceY * Size + sourceX];
+                    repeated[
+                        y * repeatedSize + x] =
+                        source[
+                            sourceY * Size + sourceX];
                 }
             }
 
