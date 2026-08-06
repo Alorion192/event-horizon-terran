@@ -26,18 +26,12 @@
         public TerranVegetationProfile
             VegetationProfile { get; }
 
-        // Значения TerranSurfaceZone.
+        public TerranEcosystemState
+            EcosystemState { get; }
+
         public byte[] SurfaceZones { get; }
-
-        // 0 — растительности нет,
-        // 85 — луг, 170 — смешанная, 255 — лес.
         public byte[] VegetationMask { get; }
-
-        // 0 — суша, 96 — берег, 255 — вода.
         public byte[] WaterMask { get; }
-
-        // 0 — свободно, 160 — берег,
-        // 255 — спавн запрещён.
         public byte[] SpawnMask { get; }
 
         public TerranGeneratedMapStatistics
@@ -48,6 +42,7 @@
             int seed,
             TerranWorldLayout layout,
             TerranVegetationProfile vegetationProfile,
+            TerranEcosystemState ecosystemState,
             byte[] surfaceZones,
             byte[] vegetationMask,
             byte[] waterMask,
@@ -58,6 +53,7 @@
             Seed = seed;
             Layout = layout;
             VegetationProfile = vegetationProfile;
+            EcosystemState = ecosystemState;
 
             SurfaceZones = surfaceZones;
             VegetationMask = vegetationMask;

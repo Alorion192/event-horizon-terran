@@ -9,7 +9,8 @@ namespace TerranBiomes.Procedural
             int seed,
             TerranWorldLayout layout,
             TerranVegetationProfile vegetationProfile,
-            bool includeRiver = false)
+            bool includeRiver = false,
+            TerranEcosystemState? forcedState = null)
         {
             if (size < 2)
             {
@@ -17,6 +18,11 @@ namespace TerranBiomes.Procedural
                     nameof(size),
                     "Texture size must be at least 2.");
             }
+
+            TerranEcosystemState ecosystemState =
+                forcedState ??
+                TerranEcosystemStateSelector.Select(
+                    seed);
 
             byte[] surfaceZones =
                 TerranWorldLayoutMapGenerator.GenerateZoneMap(
@@ -27,8 +33,6 @@ namespace TerranBiomes.Procedural
 
             TerranRiverMap river = null;
 
-            // Пока реки разрешены только на полностью
-            // континентальной поверхности.
             if (includeRiver &&
                 layout == TerranWorldLayout.Continental)
             {
@@ -81,8 +85,6 @@ namespace TerranBiomes.Procedural
                             continue;
                     }
 
-                    // Континентальная река накладывается
-                    // только на полноценную сушу.
                     if (river != null)
                     {
                         byte riverWater =
@@ -103,8 +105,6 @@ namespace TerranBiomes.Procedural
                                 riverSpawn;
                         }
 
-                        // Внутри основной части русла
-                        // растительность не вычисляем.
                         if (riverWater >= 128)
                         {
                             continue;
@@ -147,6 +147,7 @@ namespace TerranBiomes.Procedural
                 seed,
                 layout,
                 vegetationProfile,
+                ecosystemState,
                 surfaceZones,
                 vegetationMask,
                 waterMask,
