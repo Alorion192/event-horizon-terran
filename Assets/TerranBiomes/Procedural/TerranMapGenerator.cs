@@ -21,8 +21,22 @@ namespace TerranBiomes.Procedural
 
             TerranEcosystemState ecosystemState =
                 forcedState ??
-                TerranEcosystemStateSelector.Select(
-                    seed);
+                TerranEcosystemStateSelector.Select(seed);
+
+            TerranSeasonalMask seasonalMask = null;
+
+            if (ecosystemState !=
+                TerranEcosystemState.Summer)
+            {
+                int seasonalSize =
+                    Math.Max(2, size / 2);
+
+                seasonalMask =
+                    TerranSeasonalMaskGenerator.Generate(
+                        seasonalSize,
+                        seed + 23003,
+                        ecosystemState);
+            }
 
             byte[] surfaceZones =
                 TerranWorldLayoutMapGenerator.GenerateZoneMap(
@@ -142,6 +156,16 @@ namespace TerranBiomes.Procedural
                 }
             }
 
+            int seasonalMaskSize =
+                seasonalMask != null
+                    ? seasonalMask.Size
+                    : 0;
+
+            byte[] seasonalValues =
+                seasonalMask != null
+                    ? seasonalMask.Values
+                    : null;
+
             return new TerranGeneratedMap(
                 size,
                 seed,
@@ -152,6 +176,8 @@ namespace TerranBiomes.Procedural
                 vegetationMask,
                 waterMask,
                 spawnMask,
+                seasonalMaskSize,
+                seasonalValues,
                 statistics);
         }
     }

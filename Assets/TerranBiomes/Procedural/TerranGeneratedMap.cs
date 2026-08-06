@@ -34,6 +34,15 @@
         public byte[] WaterMask { get; }
         public byte[] SpawnMask { get; }
 
+        // Маска меньше основной карты:
+        // 128x128 для карты 256x256.
+        public int SeasonalMaskSize { get; }
+        public byte[] SeasonalMask { get; }
+
+        public bool HasSeasonalMask =>
+            SeasonalMask != null &&
+            SeasonalMaskSize > 0;
+
         public TerranGeneratedMapStatistics
             Statistics { get; }
 
@@ -47,6 +56,8 @@
             byte[] vegetationMask,
             byte[] waterMask,
             byte[] spawnMask,
+            int seasonalMaskSize,
+            byte[] seasonalMask,
             TerranGeneratedMapStatistics statistics)
         {
             Size = size;
@@ -59,6 +70,9 @@
             VegetationMask = vegetationMask;
             WaterMask = waterMask;
             SpawnMask = spawnMask;
+
+            SeasonalMaskSize = seasonalMaskSize;
+            SeasonalMask = seasonalMask;
 
             Statistics = statistics;
         }

@@ -116,7 +116,11 @@ namespace TerranBiomes.Editor
                 total * 100f;
 
             float memoryKilobytes =
-                total * 4f / 1024f;
+                (total * 4f +
+                 (map.SeasonalMask != null
+                     ? map.SeasonalMask.Length
+                     : 0)) /
+                1024f;
 
             int visualWaterPixels =
                 CountMaskAtLeast(
@@ -380,3 +384,4 @@ namespace TerranBiomes.Editor
         }
     }
 }
+
