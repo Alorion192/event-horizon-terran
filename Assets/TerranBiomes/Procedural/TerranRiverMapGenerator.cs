@@ -3,6 +3,13 @@ using UnityEngine;
 
 namespace TerranBiomes.Procedural
 {
+    public enum TerranRiverStyle : byte
+    {
+        Calm = 0,
+        Meandering = 1,
+        Basin = 2
+    }
+
     public struct TerranRiverStatistics
     {
         public int WaterPixels;
@@ -14,6 +21,7 @@ namespace TerranBiomes.Procedural
     {
         public int Size { get; }
         public int Seed { get; }
+        public TerranRiverStyle Style { get; }
 
         // Плавная визуальная маска воды: 0–255.
         public byte[] WaterMask { get; }
@@ -27,29 +35,23 @@ namespace TerranBiomes.Procedural
         internal TerranRiverMap(
             int size,
             int seed,
+            TerranRiverStyle style,
             byte[] waterMask,
             byte[] spawnMask,
             TerranRiverStatistics statistics)
         {
             Size = size;
             Seed = seed;
+            Style = style;
             WaterMask = waterMask;
             SpawnMask = spawnMask;
             Statistics = statistics;
         }
     }
 
-    /// <summary>
-    /// Создаёт лёгкую бесшовную реку на закольцованной карте.
-    /// Русло генерируется один раз при загрузке планеты.
-    /// </summary>
     public static class TerranRiverMapGenerator
     {
-        // Средняя полная ширина около 10 пикселей
-        // при размере карты 256.
         private const float BaseHalfWidth = 0.019f;
-
-        // Дополнительный отступ для интерактивных объектов.
         private const float SpawnMargin = 0.015f;
 
         private const int CenterSmoothingPasses = 2;
@@ -58,9 +60,25 @@ namespace TerranBiomes.Procedural
         private const int WidthSmoothingPasses = 2;
         private const int WidthSmoothingRadius = 3;
 
+        private struct RiverStyleSettings
+        {
+            public float WidthMultiplier;
+
+            public float BroadAmplitude;
+            public float MediumAmplitude;
+            public float FineAmplitude;
+
+            public float MinimumWidth;
+            public float MaximumWidth;
+
+            public float BulgeStrength;
+            public float BasinStrength;
+        }
+
         public static TerranRiverMap Generate(
             int size,
-            int seed)
+            int seed,
+            TerranRiverStyle? forcedStyle = null)
         {
             if (size < 2)
             {
@@ -68,6 +86,12 @@ namespace TerranBiomes.Procedural
                     nameof(size),
                     "Texture size must be at least 2.");
             }
+
+            TerranRiverStyle style =
+                forcedStyle ?? SelectStyle(seed);
+
+            RiverStyleSettings settings =
+                GetSettings(style);
 
             int pixelCount = size * size;
 
@@ -79,13 +103,19 @@ namespace TerranBiomes.Procedural
 
             float baseCenter = Hash01(seed + 17);
 
-            // Сначала строим черновую центральную линию
-            // и ширину русла для каждой строки.
+            // Положение единственного расширения для Basin.
+            float basinCenter =
+                Hash01(seed + 2467);
+
+            float basinRadius = Mathf.Lerp(
+                0.07f,
+                0.13f,
+                Hash01(seed + 3181));
+
             for (int y = 0; y < size; y++)
             {
                 float v = (y + 0.5f) / size;
 
-                // Очень крупные плавные изгибы.
                 float broadMeander =
                     PeriodicPerlinNoise2D.Fractal(
                         0.173f,
@@ -95,7 +125,6 @@ namespace TerranBiomes.Procedural
                         3,
                         0.55f);
 
-                // Средние отклонения русла.
                 float mediumMeander =
                     PeriodicPerlinNoise2D.Fractal(
                         0.731f,
@@ -105,7 +134,6 @@ namespace TerranBiomes.Procedural
                         2,
                         0.50f);
 
-                // Небольшая локальная неровность.
                 float fineMeander =
                     PeriodicPerlinNoise2D.Fractal(
                         0.419f,
@@ -124,7 +152,6 @@ namespace TerranBiomes.Procedural
                         2,
                         0.48f);
 
-                // Редкие участки расширения русла.
                 float bulgeNoise =
                     PeriodicPerlinNoise2D.Fractal(
                         0.613f,
@@ -142,27 +169,50 @@ namespace TerranBiomes.Procedural
                         0.78f,
                         bulgeNoise));
 
+                float basinDistance =
+                    ToroidalDistance(
+                        v,
+                        basinCenter);
+
+                float basin = 1f - Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    Mathf.InverseLerp(
+                        basinRadius * 0.45f,
+                        basinRadius,
+                        basinDistance));
+
                 rawCenters[y] = Mathf.Repeat(
                     baseCenter +
-                    (broadMeander - 0.5f) * 0.78f +
-                    (mediumMeander - 0.5f) * 0.26f +
-                    (fineMeander - 0.5f) * 0.07f,
+                    (broadMeander - 0.5f) *
+                    settings.BroadAmplitude +
+                    (mediumMeander - 0.5f) *
+                    settings.MediumAmplitude +
+                    (fineMeander - 0.5f) *
+                    settings.FineAmplitude,
                     1f);
 
-                rawHalfWidths[y] =
+                float width =
                     BaseHalfWidth *
+                    settings.WidthMultiplier *
                     Mathf.Lerp(
-                        0.72f,
-                        1.28f,
-                        widthNoise) *
-                    Mathf.Lerp(
-                        1f,
-                        1.55f,
-                        bulge);
+                        settings.MinimumWidth,
+                        settings.MaximumWidth,
+                        widthNoise);
+
+                width *= Mathf.Lerp(
+                    1f,
+                    1f + settings.BulgeStrength,
+                    bulge);
+
+                width *= Mathf.Lerp(
+                    1f,
+                    1f + settings.BasinStrength,
+                    basin);
+
+                rawHalfWidths[y] = width;
             }
 
-            // Обычное усреднение ломается около границы 0/1.
-            // Поэтому центр сглаживается как угол на окружности.
             float[] centers = SmoothCircularCenters(
                 rawCenters,
                 CenterSmoothingPasses,
@@ -237,9 +287,73 @@ namespace TerranBiomes.Procedural
             return new TerranRiverMap(
                 size,
                 seed,
+                style,
                 waterMask,
                 spawnMask,
                 statistics);
+        }
+
+        private static TerranRiverStyle SelectStyle(
+            int seed)
+        {
+            uint hash = Hash(seed + 4099);
+
+            return (TerranRiverStyle)(hash % 3u);
+        }
+
+        private static RiverStyleSettings GetSettings(
+            TerranRiverStyle style)
+        {
+            switch (style)
+            {
+                case TerranRiverStyle.Calm:
+                    return new RiverStyleSettings
+                    {
+                        WidthMultiplier = 0.90f,
+
+                        BroadAmplitude = 0.46f,
+                        MediumAmplitude = 0.11f,
+                        FineAmplitude = 0.025f,
+
+                        MinimumWidth = 0.85f,
+                        MaximumWidth = 1.15f,
+
+                        BulgeStrength = 0.15f,
+                        BasinStrength = 0f
+                    };
+
+                case TerranRiverStyle.Basin:
+                    return new RiverStyleSettings
+                    {
+                        WidthMultiplier = 0.95f,
+
+                        BroadAmplitude = 0.66f,
+                        MediumAmplitude = 0.22f,
+                        FineAmplitude = 0.05f,
+
+                        MinimumWidth = 0.80f,
+                        MaximumWidth = 1.20f,
+
+                        BulgeStrength = 0.18f,
+                        BasinStrength = 1.60f
+                    };
+
+                default:
+                    return new RiverStyleSettings
+                    {
+                        WidthMultiplier = 1f,
+
+                        BroadAmplitude = 0.96f,
+                        MediumAmplitude = 0.36f,
+                        FineAmplitude = 0.08f,
+
+                        MinimumWidth = 0.72f,
+                        MaximumWidth = 1.30f,
+
+                        BulgeStrength = 0.35f,
+                        BasinStrength = 0f
+                    };
+            }
         }
 
         private static float[] SmoothCircularCenters(
@@ -382,7 +496,7 @@ namespace TerranBiomes.Procedural
             second = temporary;
         }
 
-        private static float Hash01(int value)
+        private static uint Hash(int value)
         {
             unchecked
             {
@@ -394,10 +508,15 @@ namespace TerranBiomes.Procedural
                 hash *= 0x846CA68Bu;
                 hash ^= hash >> 16;
 
-                return
-                    (hash & 0x00FFFFFFu) /
-                    16777215f;
+                return hash;
             }
+        }
+
+        private static float Hash01(int value)
+        {
+            return
+                (Hash(value) & 0x00FFFFFFu) /
+                16777215f;
         }
     }
 }
