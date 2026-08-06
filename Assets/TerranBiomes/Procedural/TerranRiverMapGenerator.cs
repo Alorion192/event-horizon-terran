@@ -41,17 +41,22 @@ namespace TerranBiomes.Procedural
 
     /// <summary>
     /// Создаёт лёгкую бесшовную реку на закольцованной карте.
-    /// Форма вычисляется один раз при генерации планеты.
+    /// Русло генерируется один раз при загрузке планеты.
     /// </summary>
     public static class TerranRiverMapGenerator
     {
-        // Полная средняя ширина реки:
-        // примерно 9 пикселей при размере 256.
-        private const float BaseHalfWidth = 0.018f;
+        // Средняя полная ширина около 10 пикселей
+        // при размере карты 256.
+        private const float BaseHalfWidth = 0.019f;
 
-        // Дополнительная зона запрета спавна:
-        // примерно 4 пикселя с каждой стороны.
-        private const float SpawnMargin = 0.016f;
+        // Дополнительный отступ для интерактивных объектов.
+        private const float SpawnMargin = 0.015f;
+
+        private const int CenterSmoothingPasses = 2;
+        private const int CenterSmoothingRadius = 5;
+
+        private const int WidthSmoothingPasses = 2;
+        private const int WidthSmoothingRadius = 3;
 
         public static TerranRiverMap Generate(
             int size,
@@ -69,57 +74,104 @@ namespace TerranBiomes.Procedural
             byte[] waterMask = new byte[pixelCount];
             byte[] spawnMask = new byte[pixelCount];
 
-            float[] centers = new float[size];
-            float[] halfWidths = new float[size];
+            float[] rawCenters = new float[size];
+            float[] rawHalfWidths = new float[size];
 
             float baseCenter = Hash01(seed + 17);
 
-            // Сначала один раз вычисляем положение
+            // Сначала строим черновую центральную линию
             // и ширину русла для каждой строки.
             for (int y = 0; y < size; y++)
             {
                 float v = (y + 0.5f) / size;
 
+                // Очень крупные плавные изгибы.
                 float broadMeander =
                     PeriodicPerlinNoise2D.Fractal(
                         0.173f,
                         v,
                         seed + 503,
-                        2,
+                        1,
                         3,
-                        0.52f);
+                        0.55f);
 
-                float fineMeander =
+                // Средние отклонения русла.
+                float mediumMeander =
                     PeriodicPerlinNoise2D.Fractal(
                         0.731f,
                         v,
                         seed + 907,
-                        5,
                         2,
-                        0.46f);
+                        2,
+                        0.50f);
 
-                float widthNoise =
+                // Небольшая локальная неровность.
+                float fineMeander =
                     PeriodicPerlinNoise2D.Fractal(
                         0.419f,
                         v,
                         seed + 1291,
+                        5,
+                        2,
+                        0.45f);
+
+                float widthNoise =
+                    PeriodicPerlinNoise2D.Fractal(
+                        0.287f,
+                        v,
+                        seed + 1699,
                         3,
                         2,
                         0.48f);
 
-                centers[y] = Mathf.Repeat(
+                // Редкие участки расширения русла.
+                float bulgeNoise =
+                    PeriodicPerlinNoise2D.Fractal(
+                        0.613f,
+                        v,
+                        seed + 2029,
+                        1,
+                        3,
+                        0.55f);
+
+                float bulge = Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    Mathf.InverseLerp(
+                        0.56f,
+                        0.78f,
+                        bulgeNoise));
+
+                rawCenters[y] = Mathf.Repeat(
                     baseCenter +
-                    (broadMeander - 0.5f) * 0.62f +
-                    (fineMeander - 0.5f) * 0.14f,
+                    (broadMeander - 0.5f) * 0.78f +
+                    (mediumMeander - 0.5f) * 0.26f +
+                    (fineMeander - 0.5f) * 0.07f,
                     1f);
 
-                halfWidths[y] =
+                rawHalfWidths[y] =
                     BaseHalfWidth *
                     Mathf.Lerp(
                         0.72f,
-                        1.35f,
-                        widthNoise);
+                        1.28f,
+                        widthNoise) *
+                    Mathf.Lerp(
+                        1f,
+                        1.55f,
+                        bulge);
             }
+
+            // Обычное усреднение ломается около границы 0/1.
+            // Поэтому центр сглаживается как угол на окружности.
+            float[] centers = SmoothCircularCenters(
+                rawCenters,
+                CenterSmoothingPasses,
+                CenterSmoothingRadius);
+
+            float[] halfWidths = SmoothCircularValues(
+                rawHalfWidths,
+                WidthSmoothingPasses,
+                WidthSmoothingRadius);
 
             TerranRiverStatistics statistics =
                 default(TerranRiverStatistics);
@@ -130,7 +182,7 @@ namespace TerranBiomes.Procedural
                 float halfWidth = halfWidths[y];
 
                 float softInnerEdge =
-                    halfWidth * 0.72f;
+                    halfWidth * 0.74f;
 
                 float spawnOuterEdge =
                     halfWidth + SpawnMargin;
@@ -140,7 +192,9 @@ namespace TerranBiomes.Procedural
                     float u = (x + 0.5f) / size;
 
                     float distance =
-                        ToroidalDistance(u, center);
+                        ToroidalDistance(
+                            u,
+                            center);
 
                     float edgeProgress =
                         Mathf.InverseLerp(
@@ -188,6 +242,114 @@ namespace TerranBiomes.Procedural
                 statistics);
         }
 
+        private static float[] SmoothCircularCenters(
+            float[] source,
+            int passes,
+            int radius)
+        {
+            int length = source.Length;
+
+            float[] current =
+                (float[])source.Clone();
+
+            float[] next =
+                new float[length];
+
+            for (int pass = 0; pass < passes; pass++)
+            {
+                for (int i = 0; i < length; i++)
+                {
+                    float vectorX = 0f;
+                    float vectorY = 0f;
+
+                    for (int offset = -radius;
+                         offset <= radius;
+                         offset++)
+                    {
+                        int index = PositiveModulo(
+                            i + offset,
+                            length);
+
+                        float weight =
+                            radius + 1 -
+                            Mathf.Abs(offset);
+
+                        float angle =
+                            current[index] *
+                            Mathf.PI * 2f;
+
+                        vectorX +=
+                            Mathf.Cos(angle) * weight;
+
+                        vectorY +=
+                            Mathf.Sin(angle) * weight;
+                    }
+
+                    float resultAngle =
+                        Mathf.Atan2(
+                            vectorY,
+                            vectorX);
+
+                    next[i] = Mathf.Repeat(
+                        resultAngle /
+                        (Mathf.PI * 2f),
+                        1f);
+                }
+
+                Swap(ref current, ref next);
+            }
+
+            return current;
+        }
+
+        private static float[] SmoothCircularValues(
+            float[] source,
+            int passes,
+            int radius)
+        {
+            int length = source.Length;
+
+            float[] current =
+                (float[])source.Clone();
+
+            float[] next =
+                new float[length];
+
+            for (int pass = 0; pass < passes; pass++)
+            {
+                for (int i = 0; i < length; i++)
+                {
+                    float total = 0f;
+                    float totalWeight = 0f;
+
+                    for (int offset = -radius;
+                         offset <= radius;
+                         offset++)
+                    {
+                        int index = PositiveModulo(
+                            i + offset,
+                            length);
+
+                        float weight =
+                            radius + 1 -
+                            Mathf.Abs(offset);
+
+                        total +=
+                            current[index] * weight;
+
+                        totalWeight += weight;
+                    }
+
+                    next[i] =
+                        total / totalWeight;
+                }
+
+                Swap(ref current, ref next);
+            }
+
+            return current;
+        }
+
         private static float ToroidalDistance(
             float first,
             float second)
@@ -198,6 +360,26 @@ namespace TerranBiomes.Procedural
             return Mathf.Min(
                 difference,
                 1f - difference);
+        }
+
+        private static int PositiveModulo(
+            int value,
+            int modulo)
+        {
+            int result = value % modulo;
+
+            return result < 0
+                ? result + modulo
+                : result;
+        }
+
+        private static void Swap(
+            ref float[] first,
+            ref float[] second)
+        {
+            float[] temporary = first;
+            first = second;
+            second = temporary;
         }
 
         private static float Hash01(int value)
