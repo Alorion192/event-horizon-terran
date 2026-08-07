@@ -4,6 +4,8 @@ namespace TerranBiomes.Procedural
 {
     public static class TerranRuntimeTextureBuilder
     {
+        private const int VisualBlurPasses = 3;
+
         public static Texture2D Build(
             TerranGeneratedMap map)
         {
@@ -37,6 +39,9 @@ namespace TerranBiomes.Procedural
                 TerranStatePalette.Get(
                     map.EcosystemState);
 
+            float[] visualVegetation =
+                BuildVisualVegetation(map);
+
             for (int y = 0; y < map.Size; y++)
             {
                 for (int x = 0; x < map.Size; x++)
@@ -48,6 +53,7 @@ namespace TerranBiomes.Procedural
                         BuildPixel(
                             map,
                             palette,
+                            visualVegetation[index],
                             x,
                             y,
                             index);
@@ -55,14 +61,169 @@ namespace TerranBiomes.Procedural
             }
 
             texture.SetPixels32(pixels);
+
+            // После загрузки текстуры на GPU
+            // CPU-копия пикселей нам больше не нужна.
             texture.Apply(false, true);
 
             return texture;
         }
 
+        private static float[] BuildVisualVegetation(
+            TerranGeneratedMap map)
+        {
+            int count =
+                map.Size * map.Size;
+
+            float[] current =
+                new float[count];
+
+            float[] next =
+                new float[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                if (IsVisualLand(map, i))
+                {
+                    current[i] =
+                        map.VegetationMask[i];
+                }
+            }
+
+            for (int pass = 0;
+                 pass < VisualBlurPasses;
+                 pass++)
+            {
+                BlurVegetationPass(
+                    map,
+                    current,
+                    next);
+
+                float[] swap = current;
+                current = next;
+                next = swap;
+            }
+
+            return current;
+        }
+
+        private static void BlurVegetationPass(
+            TerranGeneratedMap map,
+            float[] source,
+            float[] destination)
+        {
+            int size = map.Size;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    int index =
+                        y * size + x;
+
+                    if (!IsVisualLand(
+                        map,
+                        index))
+                    {
+                        destination[index] = 0f;
+                        continue;
+                    }
+
+                    float sum = 0f;
+                    float weightSum = 0f;
+
+                    for (int oy = -1;
+                         oy <= 1;
+                         oy++)
+                    {
+                        int sy =
+                            PositiveModulo(
+                                y + oy,
+                                size);
+
+                        for (int ox = -1;
+                             ox <= 1;
+                             ox++)
+                        {
+                            int sx =
+                                PositiveModulo(
+                                    x + ox,
+                                    size);
+
+                            int sampleIndex =
+                                sy * size + sx;
+
+                            if (!IsVisualLand(
+                                map,
+                                sampleIndex))
+                            {
+                                continue;
+                            }
+
+                            float weight;
+
+                            if (ox == 0 &&
+                                oy == 0)
+                            {
+                                weight = 4f;
+                            }
+                            else if (
+                                ox == 0 ||
+                                oy == 0)
+                            {
+                                weight = 2f;
+                            }
+                            else
+                            {
+                                weight = 1f;
+                            }
+
+                            sum +=
+                                source[sampleIndex] *
+                                weight;
+
+                            weightSum += weight;
+                        }
+                    }
+
+                    destination[index] =
+                        weightSum > 0f
+                            ? sum / weightSum
+                            : source[index];
+                }
+            }
+        }
+
+        private static bool IsVisualLand(
+            TerranGeneratedMap map,
+            int index)
+        {
+            TerranSurfaceZone zone =
+                (TerranSurfaceZone)
+                map.SurfaceZones[index];
+
+            if (zone !=
+                TerranSurfaceZone.Land)
+            {
+                return false;
+            }
+
+            // Река сама отвечает за свой
+            // визуальный переход.
+            // Не даём воде размывать
+            // растительность вокруг неё.
+            if (map.WaterMask[index] >= 128)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
         private static Color32 BuildPixel(
             TerranGeneratedMap map,
             TerranStatePalette palette,
+            float visualVegetation,
             int x,
             int y,
             int index)
@@ -83,12 +244,9 @@ namespace TerranBiomes.Procedural
                 return palette.Coast;
             }
 
-            byte vegetation =
-                map.VegetationMask[index];
-
             Color32 landColor =
-                GetLandColor(
-                    vegetation,
+                GetSmoothLandColor(
+                    visualVegetation,
                     palette);
 
             float water =
@@ -117,7 +275,7 @@ namespace TerranBiomes.Procedural
             seasonal *=
                 GetSeasonalWeight(
                     map.EcosystemState,
-                    vegetation);
+                    map.VegetationMask[index]);
 
             Color32 accent =
                 GetSeasonalAccent(
@@ -129,26 +287,61 @@ namespace TerranBiomes.Procedural
                 seasonal);
         }
 
-        private static Color32 GetLandColor(
-            byte vegetation,
+        private static Color32 GetSmoothLandColor(
+            float vegetation,
             TerranStatePalette palette)
         {
-            if (vegetation == 0)
+            if (vegetation <= 1f)
             {
                 return palette.Ground;
             }
 
-            if (vegetation <= 85)
+            if (vegetation <= 85f)
             {
                 return palette.Meadow;
             }
 
-            if (vegetation <= 170)
+            if (vegetation <= 170f)
             {
-                return palette.Mixed;
+                float t =
+                    Mathf.InverseLerp(
+                        85f,
+                        170f,
+                        vegetation);
+
+                t = Smooth01(t);
+
+                return Color32.Lerp(
+                    palette.Meadow,
+                    palette.Mixed,
+                    t);
             }
 
-            return palette.Forest;
+            {
+                float t =
+                    Mathf.InverseLerp(
+                        170f,
+                        255f,
+                        vegetation);
+
+                t = Smooth01(t);
+
+                return Color32.Lerp(
+                    palette.Mixed,
+                    palette.Forest,
+                    t);
+            }
+        }
+
+        private static float Smooth01(
+            float value)
+        {
+            value =
+                Mathf.Clamp01(value);
+
+            return value *
+                   value *
+                   (3f - 2f * value);
         }
 
         private static float GetSeasonalWeight(
@@ -258,10 +451,21 @@ namespace TerranBiomes.Procedural
             int x1 = x0 + 1;
             int y1 = y0 + 1;
 
-            x0 = PositiveModulo(x0, size);
-            y0 = PositiveModulo(y0, size);
-            x1 = PositiveModulo(x1, size);
-            y1 = PositiveModulo(y1, size);
+            x0 = PositiveModulo(
+                x0,
+                size);
+
+            y0 = PositiveModulo(
+                y0,
+                size);
+
+            x1 = PositiveModulo(
+                x1,
+                size);
+
+            y1 = PositiveModulo(
+                y1,
+                size);
 
             float a =
                 map.SeasonalMask[
@@ -284,10 +488,16 @@ namespace TerranBiomes.Procedural
                 255f;
 
             float bottom =
-                Mathf.Lerp(a, b, tx);
+                Mathf.Lerp(
+                    a,
+                    b,
+                    tx);
 
             float top =
-                Mathf.Lerp(c, d, tx);
+                Mathf.Lerp(
+                    c,
+                    d,
+                    tx);
 
             return Mathf.Lerp(
                 bottom,
