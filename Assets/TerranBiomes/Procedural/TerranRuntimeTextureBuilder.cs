@@ -249,6 +249,14 @@ namespace TerranBiomes.Procedural
                     visualVegetation,
                     palette);
 
+            landColor =
+                ApplyGroundDetail(
+                    landColor,
+                    map,
+                    x,
+                    y,
+                    map.VegetationMask[index]);
+
             float water =
                 map.WaterMask[index] /
                 255f;
@@ -342,6 +350,79 @@ namespace TerranBiomes.Procedural
             return value *
                    value *
                    (3f - 2f * value);
+        }
+
+        private static Color32 ApplyGroundDetail(
+    Color32 source,
+    TerranGeneratedMap map,
+    int x,
+    int y,
+    byte vegetation)
+        {
+            float u =
+                (x + 0.5f) /
+                map.Size;
+
+            float v =
+                (y + 0.5f) /
+                map.Size;
+
+            float noise =
+                PeriodicPerlinNoise2D.Fractal(
+                    u,
+                    v,
+                    map.Seed + 32003,
+                    12,
+                    3,
+                    0.45f);
+
+            // Переводим 0..1 в -1..1.
+            // Fractal noise большую часть времени находится
+            // около 0.5, поэтому немного расширяем его
+            // фактический диапазон для визуального слоя.
+            float signedNoise =
+                Mathf.Clamp(
+                    (noise - 0.5f) * 4f,
+                    -1f,
+                    1f);
+
+            float strength;
+
+            if (vegetation <= 85)
+            {
+                // Луга немного разнообразнее.
+                strength = 0.065f;
+            }
+            else if (vegetation <= 170)
+            {
+                strength = 0.055f;
+            }
+            else
+            {
+                // В лесу меньше перепадов яркости,
+                // чтобы он не превратился в рябь.
+                strength = 0.045f;
+            }
+
+            float multiplier =
+                1f +
+                signedNoise *
+                strength;
+
+            return new Color32(
+                ClampByte(source.r * multiplier),
+                ClampByte(source.g * multiplier),
+                ClampByte(source.b * multiplier),
+                source.a);
+        }
+
+        private static byte ClampByte(
+            float value)
+        {
+            return (byte)Mathf.Clamp(
+                Mathf.RoundToInt(value),
+                0,
+                255);
         }
 
         private static float GetSeasonalWeight(
