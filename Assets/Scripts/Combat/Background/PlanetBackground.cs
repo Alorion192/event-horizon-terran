@@ -94,6 +94,19 @@ namespace Combat.Background
 
             try
             {
+                Shader terranShader =
+                    Shader.Find(
+                        "EventHorizon/Terran Procedural Background");
+
+                if (terranShader == null)
+                {
+                    throw new InvalidOperationException(
+                        "Terran procedural shader was not found.");
+                }
+
+                _runtimeTerranMaterial.shader =
+                    terranShader;
+
                 TerranGeneratedMap map =
                     TerranMapGenerator.Generate(
                         256,
@@ -118,22 +131,26 @@ namespace Combat.Background
                         "_MainTex",
                         _runtimeTerranTexture);
 
-                    _runtimeTerranMaterial.SetTexture(
-                        "_DecalTex",
-                        _runtimeTerranTexture);
-
                     _runtimeTerranMaterial.SetTextureScale(
                         "_MainTex",
                         Vector2.one);
 
+                    // Пока detail выключен.
+                    // Gray — нейтральное значение для будущего
+                    // multiplicative detail.
+                    _runtimeTerranMaterial.SetTexture(
+                        "_DetailTex",
+                        Texture2D.grayTexture);
+
                     _runtimeTerranMaterial.SetTextureScale(
-                        "_DecalTex",
+                        "_DetailTex",
                         Vector2.one);
 
-                    // Белая CloudsTex даёт множитель 1.2
-                    // в текущем шейдере.
-                    // 5/6 * 1.2 = 1, поэтому итоговый
-                    // цвет procedural texture сохраняется.
+                    _runtimeTerranMaterial.SetFloat(
+                        "_DetailStrength",
+                        0f);
+
+                    // Атмосферный слой тоже пока выключен.
                     _runtimeTerranMaterial.SetTexture(
                         "_CloudsTex",
                         Texture2D.whiteTexture);
@@ -142,12 +159,14 @@ namespace Combat.Background
                         "_CloudsTex",
                         Vector2.one);
 
+                    _runtimeTerranMaterial.SetFloat(
+                        "_CloudStrength",
+                        0f);
+
+                    // Новый shader больше не требует
+                    // компенсации старого множителя clouds 1.2.
                     _runtimeTerranMaterial.color =
-                        new Color(
-                            5f / 6f,
-                            5f / 6f,
-                            5f / 6f,
-                            1f);
+                        Color.white;
 
                     Debug.Log(
                         "PlanetBackground: generated procedural " +
