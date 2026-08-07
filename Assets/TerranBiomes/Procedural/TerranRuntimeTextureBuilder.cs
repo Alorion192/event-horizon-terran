@@ -1,0 +1,310 @@
+﻿using UnityEngine;
+
+namespace TerranBiomes.Procedural
+{
+    public static class TerranRuntimeTextureBuilder
+    {
+        public static Texture2D Build(
+            TerranGeneratedMap map)
+        {
+            if (map == null)
+            {
+                return null;
+            }
+
+            Texture2D texture = new Texture2D(
+                map.Size,
+                map.Size,
+                TextureFormat.RGBA32,
+                false,
+                false);
+
+            texture.name =
+                "Terran Procedural " +
+                map.Seed;
+
+            texture.wrapMode =
+                TextureWrapMode.Repeat;
+
+            texture.filterMode =
+                FilterMode.Bilinear;
+
+            Color32[] pixels =
+                new Color32[
+                    map.Size * map.Size];
+
+            TerranStatePalette palette =
+                TerranStatePalette.Get(
+                    map.EcosystemState);
+
+            for (int y = 0; y < map.Size; y++)
+            {
+                for (int x = 0; x < map.Size; x++)
+                {
+                    int index =
+                        y * map.Size + x;
+
+                    pixels[index] =
+                        BuildPixel(
+                            map,
+                            palette,
+                            x,
+                            y,
+                            index);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+
+            return texture;
+        }
+
+        private static Color32 BuildPixel(
+            TerranGeneratedMap map,
+            TerranStatePalette palette,
+            int x,
+            int y,
+            int index)
+        {
+            TerranSurfaceZone zone =
+                (TerranSurfaceZone)
+                map.SurfaceZones[index];
+
+            if (zone ==
+                TerranSurfaceZone.Water)
+            {
+                return palette.Water;
+            }
+
+            if (zone ==
+                TerranSurfaceZone.Coast)
+            {
+                return palette.Coast;
+            }
+
+            byte vegetation =
+                map.VegetationMask[index];
+
+            Color32 landColor =
+                GetLandColor(
+                    vegetation,
+                    palette);
+
+            float water =
+                map.WaterMask[index] /
+                255f;
+
+            Color32 baseColor =
+                Color32.Lerp(
+                    landColor,
+                    palette.Water,
+                    water);
+
+            if (!map.HasSeasonalMask)
+            {
+                return baseColor;
+            }
+
+            float seasonal =
+                SampleSeasonalMask(
+                    map,
+                    x,
+                    y);
+
+            seasonal *= 1f - water;
+
+            seasonal *=
+                GetSeasonalWeight(
+                    map.EcosystemState,
+                    vegetation);
+
+            Color32 accent =
+                GetSeasonalAccent(
+                    map.EcosystemState);
+
+            return Color32.Lerp(
+                baseColor,
+                accent,
+                seasonal);
+        }
+
+        private static Color32 GetLandColor(
+            byte vegetation,
+            TerranStatePalette palette)
+        {
+            if (vegetation == 0)
+            {
+                return palette.Ground;
+            }
+
+            if (vegetation <= 85)
+            {
+                return palette.Meadow;
+            }
+
+            if (vegetation <= 170)
+            {
+                return palette.Mixed;
+            }
+
+            return palette.Forest;
+        }
+
+        private static float GetSeasonalWeight(
+            TerranEcosystemState state,
+            byte vegetation)
+        {
+            switch (state)
+            {
+                case TerranEcosystemState.Winter:
+                    return 0.88f;
+
+                case TerranEcosystemState.Blooming:
+                    if (vegetation == 0)
+                    {
+                        return 0f;
+                    }
+
+                    if (vegetation <= 85)
+                    {
+                        return 0.90f;
+                    }
+
+                    if (vegetation <= 170)
+                    {
+                        return 0.68f;
+                    }
+
+                    return 0.22f;
+
+                case TerranEcosystemState.Withering:
+                    if (vegetation == 0)
+                    {
+                        return 0f;
+                    }
+
+                    if (vegetation <= 85)
+                    {
+                        return 0.82f;
+                    }
+
+                    if (vegetation <= 170)
+                    {
+                        return 0.68f;
+                    }
+
+                    return 0.36f;
+
+                default:
+                    return 0f;
+            }
+        }
+
+        private static Color32 GetSeasonalAccent(
+            TerranEcosystemState state)
+        {
+            switch (state)
+            {
+                case TerranEcosystemState.Winter:
+                    return new Color32(
+                        220, 229, 228, 255);
+
+                case TerranEcosystemState.Blooming:
+                    return new Color32(
+                        166, 181, 91, 255);
+
+                case TerranEcosystemState.Withering:
+                    return new Color32(
+                        128, 91, 44, 255);
+
+                default:
+                    return new Color32(
+                        255, 255, 255, 255);
+            }
+        }
+
+        private static float SampleSeasonalMask(
+            TerranGeneratedMap map,
+            int mapX,
+            int mapY)
+        {
+            int size =
+                map.SeasonalMaskSize;
+
+            float u =
+                (mapX + 0.5f) /
+                map.Size;
+
+            float v =
+                (mapY + 0.5f) /
+                map.Size;
+
+            float px =
+                u * size - 0.5f;
+
+            float py =
+                v * size - 0.5f;
+
+            int x0 =
+                Mathf.FloorToInt(px);
+
+            int y0 =
+                Mathf.FloorToInt(py);
+
+            float tx = px - x0;
+            float ty = py - y0;
+
+            int x1 = x0 + 1;
+            int y1 = y0 + 1;
+
+            x0 = PositiveModulo(x0, size);
+            y0 = PositiveModulo(y0, size);
+            x1 = PositiveModulo(x1, size);
+            y1 = PositiveModulo(y1, size);
+
+            float a =
+                map.SeasonalMask[
+                    y0 * size + x0] /
+                255f;
+
+            float b =
+                map.SeasonalMask[
+                    y0 * size + x1] /
+                255f;
+
+            float c =
+                map.SeasonalMask[
+                    y1 * size + x0] /
+                255f;
+
+            float d =
+                map.SeasonalMask[
+                    y1 * size + x1] /
+                255f;
+
+            float bottom =
+                Mathf.Lerp(a, b, tx);
+
+            float top =
+                Mathf.Lerp(c, d, tx);
+
+            return Mathf.Lerp(
+                bottom,
+                top,
+                ty);
+        }
+
+        private static int PositiveModulo(
+            int value,
+            int modulo)
+        {
+            int result =
+                value % modulo;
+
+            return result < 0
+                ? result + modulo
+                : result;
+        }
+    }
+}

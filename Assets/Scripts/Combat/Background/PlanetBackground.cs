@@ -4,6 +4,7 @@ using Game.Exploration;
 using Services.Resources;
 using UnityEngine;
 using Zenject;
+using TerranBiomes.Procedural;
 
 namespace Combat.Background
 {
@@ -56,33 +57,141 @@ namespace Combat.Background
             _barrenPlanetMaterial.color = Color.Lerp(_planet.Color, Color.black, 0.3f);
         }
 
-        private void InitializeTerranMaterial(IResourceLocator resourceLocator)
+        private void InitializeTerranMaterial(
+            IResourceLocator resourceLocator)
         {
-            var profile = _terranBiomeCatalog?.GetByPlanetSeed(_planet.Seed);
-            var source = profile != null ? profile.BackgroundMaterial : null;
+            var profile =
+                _terranBiomeCatalog
+                    ?.GetByPlanetSeed(
+                        _planet.Seed);
+
+            var source =
+                profile != null
+                    ? profile.BackgroundMaterial
+                    : null;
 
             if (source == null)
             {
                 Debug.LogWarning(
-                    "PlanetBackground: Terran biome catalog/material is missing. " +
+                    "PlanetBackground: Terran biome " +
+                    "catalog/material is missing. " +
                     "Using the original barren background.",
                     this);
-                InitializeBarrenMaterial(resourceLocator);
+
+                InitializeBarrenMaterial(
+                    resourceLocator);
+
                 return;
             }
 
-            // Per-instance copy prevents one planet from changing the material
-            // color/offset of another scene object through sharedMaterial.
-            _runtimeTerranMaterial = new Material(source)
+            _runtimeTerranMaterial =
+                new Material(source)
+                {
+                    name =
+                        source.name +
+                        " (Terran Runtime)"
+                };
+
+            try
             {
-                name = source.name + " (Terran Runtime)"
-            };
+                TerranGeneratedMap map =
+                    TerranMapGenerator.Generate(
+                        256,
+                        _planet.Seed,
+                        TerranWorldLayout.Continental,
+                        TerranVegetationProfile.Mixed,
+                        true,
+                        TerranEcosystemState.Summer);
 
-            if (_runtimeTerranMaterial.mainTexture != null)
-                _runtimeTerranMaterial.mainTexture.wrapMode = TextureWrapMode.Repeat;
+                _runtimeTerranTexture =
+                    TerranRuntimeTextureBuilder.Build(
+                        map);
 
-            _runtimeTerranMaterial.color = source.color;
-            SetSharedMaterial(_runtimeTerranMaterial);
+                if (_runtimeTerranTexture != null)
+                {
+                    // Один и тот же procedural результат
+                    // идёт и в Ground, и в Ground Detail.
+                    // При одинаковом UV шейдер выдаёт
+                    // исходную карту без смешивания
+                    // с вулканической текстурой.
+                    _runtimeTerranMaterial.SetTexture(
+                        "_MainTex",
+                        _runtimeTerranTexture);
+
+                    _runtimeTerranMaterial.SetTexture(
+                        "_DecalTex",
+                        _runtimeTerranTexture);
+
+                    _runtimeTerranMaterial.SetTextureScale(
+                        "_MainTex",
+                        Vector2.one);
+
+                    _runtimeTerranMaterial.SetTextureScale(
+                        "_DecalTex",
+                        Vector2.one);
+
+                    // Белая CloudsTex даёт множитель 1.2
+                    // в текущем шейдере.
+                    // 5/6 * 1.2 = 1, поэтому итоговый
+                    // цвет procedural texture сохраняется.
+                    _runtimeTerranMaterial.SetTexture(
+                        "_CloudsTex",
+                        Texture2D.whiteTexture);
+
+                    _runtimeTerranMaterial.SetTextureScale(
+                        "_CloudsTex",
+                        Vector2.one);
+
+                    _runtimeTerranMaterial.color =
+                        new Color(
+                            5f / 6f,
+                            5f / 6f,
+                            5f / 6f,
+                            1f);
+
+                    Debug.Log(
+                        "PlanetBackground: generated procedural " +
+                        "Terran map. Seed=" +
+                        _planet.Seed +
+                        ", layout=" +
+                        map.Layout +
+                        ", vegetation=" +
+                        map.VegetationProfile +
+                        ", state=" +
+                        map.EcosystemState +
+                        ".",
+                        this);
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError(
+                    "PlanetBackground: procedural Terran " +
+                    "generation failed. Using source material.\n" +
+                    exception,
+                    this);
+
+                if (_runtimeTerranTexture != null)
+                {
+                    Destroy(
+                        _runtimeTerranTexture);
+
+                    _runtimeTerranTexture = null;
+                }
+
+                Destroy(_runtimeTerranMaterial);
+
+                _runtimeTerranMaterial =
+                    new Material(source)
+                    {
+                        name =
+                            source.name +
+                            " (Terran Runtime Fallback)"
+                    };
+            }
+
+            SetSharedMaterial(
+                _runtimeTerranMaterial);
         }
 
         private void InitializeInfectedMaterial(IResourceLocator resourceLocator)
@@ -176,12 +285,22 @@ namespace Combat.Background
 
         private void OnDestroy()
         {
+            if (_runtimeTerranTexture != null)
+            {
+                Destroy(
+                    _runtimeTerranTexture);
+            }
+
             if (_runtimeTerranMaterial != null)
-                Destroy(_runtimeTerranMaterial);
+            {
+                Destroy(
+                    _runtimeTerranMaterial);
+            }
         }
 
         private Planet _planet;
         private Material _runtimeTerranMaterial;
+        private Texture2D _runtimeTerranTexture;
         private float _width;
         private float _height;
     }
