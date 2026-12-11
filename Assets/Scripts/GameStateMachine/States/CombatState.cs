@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using GameServices.SceneManager;
 using Combat.Domain;
+using Game.Exploration;
 using GameModel.Quests;
 using GameServices.Player;
 using Services.Audio;
@@ -21,6 +23,7 @@ namespace GameStateMachine.States
             Action<ICombatModel> onCompleteAction,
             PlayerSkills playerSkills,
             MotherShip motherShip,
+            Planet.Factory planetFactory,
             IMusicPlayer musicPlayer,
             DatabaseMusicPlaylist playlist,
             GameServices.Economy.LootGenerator lootGenerator,
@@ -31,6 +34,7 @@ namespace GameStateMachine.States
         {
             _combatModel = combatModel;
             _motherShip = motherShip;
+            _planetFactory = planetFactory;
             _lootGenerator = lootGenerator;
             _combatCompletedTrigger = combatCompletedTrigger;
             _playerSkills = playerSkills;
@@ -49,6 +53,14 @@ namespace GameStateMachine.States
 		public override void InstallBindings(DiContainer container)
 		{
 			container.Bind<ICombatModel>().FromInstance(_combatModel);
+            if (_combatModel.Rules.DisablePlanet)
+                return;
+
+            var planets = _planetFactory.CreatePlanets(_combatModel.StarId ?? _motherShip.Position)
+                .Where(planet => planet.Type != PlanetType.Asteroids)
+                .ToArray();
+            if (planets.Length > 0)
+                container.Bind<Planet>().FromInstance(planets[new Random().Next(planets.Length)]);
 		}
 
 		protected override void OnLoad()
@@ -88,6 +100,7 @@ namespace GameStateMachine.States
         private readonly ICombatModel _combatModel;
         private readonly ExitSignal _exitSignal;
         private readonly MotherShip _motherShip;
+        private readonly Planet.Factory _planetFactory;
         private readonly GameServices.Economy.LootGenerator _lootGenerator;
         private readonly IMusicPlayer _musicPlayer;
         private readonly CombatCompletedSignal.Trigger _combatCompletedTrigger;

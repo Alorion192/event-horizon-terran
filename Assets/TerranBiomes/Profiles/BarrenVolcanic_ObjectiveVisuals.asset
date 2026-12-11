@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40b844ce7f78e8941b9ee60d7ff22c6b, type: 3}
+  m_Name: BarrenVolcanic_ObjectiveVisuals
+  m_EditorClassIdentifier: 
+  _useOnVolcanicSurfaces: 1
+  _planetType: 1
+  _planetSeed: 0
+  _models:
+  - Type: 3
+    Variants:
+    - {fileID: 5321052331652227776, guid: a5c29e841410a604187243360858fc4f, type: 3}
+    - {fileID: 1756291666056223628, guid: 03b82d25a3d5f48428808d80fa5390ed, type: 3}
+  - Type: 4
+    Variants:
+    - {fileID: 3539325409389257942, guid: c19bfc4ac2cd7f24d918ad8a5c0a93ce, type: 3}
+  - Type: 5
+    Variants:
+    - {fileID: 98022103160749091, guid: adb9be3a0c28f884b8c7b84af601fa89, type: 3}

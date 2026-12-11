@@ -8,12 +8,17 @@ namespace Combat.Component.View
         [SerializeField] private Color _baseColor = Color.white;
         [SerializeField] private float _rotationSpeed = 1.0f;
 
+        protected bool AutoRotate { get; set; } = true;
+
         public override void Dispose() { }
 
         public override void UpdateView(float elapsedTime)
         {
-            _time += elapsedTime;
-            transform.localEulerAngles = new Vector3(_rotationVector.x, _rotationVector.y, _rotationVector.z * _time);
+            if (AutoRotate)
+            {
+                _time += elapsedTime;
+                transform.localEulerAngles = new Vector3(_rotationVector.x, _rotationVector.y, _rotationVector.z * _time);
+            }
 
             base.UpdateView(elapsedTime);
         }

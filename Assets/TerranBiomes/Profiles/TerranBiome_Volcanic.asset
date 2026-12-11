@@ -14,6 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _id: 3
   _backgroundMaterial: {fileID: 2100000, guid: 80d94cb73309f8f4db3c2f742cb7b113, type: 2}
+  _proceduralBackgroundShader: {fileID: 4800000, guid: 8b445f4aabcdb4f408d8855787f8e196, type: 3}
+  _groundTexture: {fileID: 2800000, guid: e3ad5cb6152f65044a6e985f1668a2cd, type: 3}
+  _forestTexture: {fileID: 2800000, guid: a9a73c30248022848b92dbb900549084, type: 3}
   _largeDecorations: []
   _smallDecorations: []
   _craterReplacements: []

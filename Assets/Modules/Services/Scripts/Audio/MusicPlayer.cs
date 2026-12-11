@@ -8,6 +8,8 @@ namespace Services.Audio
 {	
 	public class MusicPlayer : MonoBehaviour, IMusicPlayer
 	{
+        [SerializeField] private MusicPlaylist _embeddedPlaylist;
+
 		[Inject]
 	    private void Initialize(
 			IGameSettings gameSettings, 
@@ -20,9 +22,10 @@ namespace Services.Audio
             _assetLoader = assetLoader;
 	        _gameSettings = gameSettings;
             _audioSource = GetComponent<AudioSource>();
+#if LICENSE_OPENSOURCE
+            _defaultPlaylist = _embeddedPlaylist;
+#endif
             Volume = _gameSettings.MusicVolume;
-
-			if (Volume > 0) LoadMusicBundle();
         }
 
         public IMusicPlaylist Playlist 

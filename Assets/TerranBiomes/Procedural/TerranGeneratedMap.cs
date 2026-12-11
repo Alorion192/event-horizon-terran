@@ -33,6 +33,8 @@
         public byte[] VegetationMask { get; }
         public byte[] WaterMask { get; }
         public byte[] SpawnMask { get; }
+        internal byte[] VisualRiverDistance { get; }
+        internal byte[] VisualCoastMask { get; }
 
         // Маска меньше основной карты:
         // 128x128 для карты 256x256.
@@ -58,7 +60,9 @@
             byte[] spawnMask,
             int seasonalMaskSize,
             byte[] seasonalMask,
-            TerranGeneratedMapStatistics statistics)
+            TerranGeneratedMapStatistics statistics,
+            byte[] visualRiverDistance,
+            byte[] visualCoastMask)
         {
             Size = size;
             Seed = seed;
@@ -70,6 +74,8 @@
             VegetationMask = vegetationMask;
             WaterMask = waterMask;
             SpawnMask = spawnMask;
+            VisualRiverDistance = visualRiverDistance;
+            VisualCoastMask = visualCoastMask;
 
             SeasonalMaskSize = seasonalMaskSize;
             SeasonalMask = seasonalMask;

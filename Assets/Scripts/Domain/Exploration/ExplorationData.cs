@@ -38,7 +38,8 @@ namespace Game.Exploration
 		public int Seed => _planet.Seed;
 		public int Level => _planet.Level;
 		public Color PlanetColor => _planet.Color;
-        public bool HasSolidGround => _planet.Type != PlanetType.Gas;
+        public bool IsAsteroidBelt => _planet.Type == PlanetType.Asteroids;
+        public bool HasSolidGround => _planet.Type is not (PlanetType.Gas or PlanetType.Asteroids);
 
         public EnvironmentObjectType GetEnvironmentObject(System.Random random)
         {
@@ -97,6 +98,7 @@ namespace Game.Exploration
                         case PlanetType.Gas: AddObjective(CreateGasPlanetObjective(random, i)); break;
                         case PlanetType.Barren: AddObjective(CreateBarrenPlanetObjective(random, i)); break;
                         case PlanetType.Terran: AddObjective(CreateTerranPlanetObjective(random, i)); break;
+                        case PlanetType.Asteroids: AddObjective(CreateAsteroidBeltObjective(random, i)); break;
                         case PlanetType.Infected: AddObjective(CreateInfectedPlanetObjective(random, i)); break;
                         default: throw new ArgumentException("Invalid planet type: " + _planet.Type);
                     }
@@ -140,6 +142,21 @@ namespace Game.Exploration
             if (value < 75) return ObjectiveType.ShipWreck;
             if (value < 95) return ObjectiveType.Container;
             return haveOutpost ? ObjectiveType.Outpost : ObjectiveType.Container;
+        }
+
+        private static ObjectiveType CreateAsteroidBeltObjective(System.Random random, int id)
+        {
+            switch (id)
+            {
+                case 0: return ObjectiveType.Meteorite;
+                case 1: return ObjectiveType.Container;
+                case 2: return ObjectiveType.ShipWreck;
+            }
+
+            int value = random.Next(100);
+            if (value < 70) return ObjectiveType.Meteorite;
+            if (value < 86) return ObjectiveType.Container;
+            return ObjectiveType.ShipWreck;
         }
 
         private ObjectiveType CreateInfectedPlanetObjective(System.Random random, int id)

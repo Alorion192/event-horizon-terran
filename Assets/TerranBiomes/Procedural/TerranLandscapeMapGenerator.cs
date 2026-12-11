@@ -58,31 +58,33 @@ namespace TerranBiomes.Procedural
                 seed + 101,
                 2,
                 2,
-                0.55f);
+                0.43f);
 
             float vegetation =
                 PeriodicPerlinNoise2D.Fractal(
                     u,
                     v,
                     seed + 211,
-                    4,
-                    3,
-                    0.52f);
+                    5,
+                    2,
+                    0.48f);
 
+            // The broad field lays out the clearings and woods. Finer variation shapes their edges.
             float score = Mathf.Clamp01(
-                vegetation * 0.78f +
-                macro * 0.22f +
+                0.5f +
+                (macro - 0.5f) * 1.50f +
+                (vegetation - 0.5f) * 0.60f +
                 GetProfileBias(profile));
 
             TerranVegetationKind kind;
             byte maskValue;
 
-            if (score < 0.43f)
+            if (score < 0.458f)
             {
                 kind = TerranVegetationKind.Meadow;
                 maskValue = 85;
             }
-            else if (score < 0.60f)
+            else if (score < 0.548f)
             {
                 kind = TerranVegetationKind.Mixed;
                 maskValue = 170;

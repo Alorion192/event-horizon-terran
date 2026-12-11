@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
 using System.Linq;
 using Combat.Ai;
+using Combat.Background;
 using Combat.Component.Ship;
 using Combat.Component.Triggers;
 using Combat.Component.Unit.Classification;
@@ -9,6 +10,7 @@ using Combat.Factory;
 using Combat.Scene;
 using Combat.Unit;
 using Combat.Unit.Ship.Effects.Special;
+using Game.Exploration;
 using GameStateMachine.States;
 using Services.Audio;
 using Services.Messenger;
@@ -53,12 +55,12 @@ namespace Combat.Manager
         [Inject] private readonly Settings _settings;
         [Inject] private readonly RadarPanel _radarPanel;
         [Inject] private readonly ICombatModel _combatModel;
+        [Inject] private readonly CombatBackground _background;
+        [Inject(Optional = true)] private readonly Planet _battlePlanet;
 
         public void Initialize()
         {
             UnityEngine.Debug.Log("OnCombatStarted");
-
-            var random = new System.Random();
 
             var level = _database.GalaxySettings.EnemyLevel(_combatModel.Rules.StarLevel);
             var powerMultiplier = Experience.LevelToPowerMultiplier(level);
@@ -79,16 +81,13 @@ namespace Combat.Manager
                 }
             }
 
-            if (!_combatModel.Rules.DisablePlanet)
+            if (_battlePlanet != null)
             {
-                var r = random.NextFloat();
-                var g = Mathf.Sqrt(1f - r * r);
-                var b = random.NextFloat();
-                var color = Color.Lerp(new Color(r, g, b), Color.gray, 0.5f);
-
-                var position = new Vector2(_scene.Settings.AreaWidth * random.NextFloat(), _scene.Settings.AreaHeight * random.NextFloat());
-                var size = 30 + random.NextFloat() * 10;
-                _spaceObjectFactory.CreatePlanet(position, size, color);
+                var random = new System.Random();
+                var position = new Vector2(_scene.Settings.AreaWidth * random.NextFloat(),
+                    _scene.Settings.AreaHeight * random.NextFloat());
+                var planet = _spaceObjectFactory.CreatePlanet(position, 30f + random.NextFloat() * 10f, Color.white);
+                _background.ApplyPlanetAppearance(planet, _battlePlanet);
             }
 
             var initialEnemies = _combatModel.Rules.InitialEnemyShips;

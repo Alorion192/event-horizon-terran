@@ -1,5 +1,25 @@
 # Event Horizon
 
+## Event Horizon Terran
+
+Terran is a community fork of [Event Horizon](https://github.com/PavelZinchenko/event-horizon-main)
+focused on planetary exploration. It adds seeded terrain and palettes for Earth-like planets, explorable
+asteroid belts, three volcanic surfaces, and mineral deposits adapted to their surroundings. Battle
+backgrounds can show a planet from the current system.
+
+On Android, this branch uses the desktop economy with advertising and in-app purchases disabled.
+
+### Open the source in Unity
+
+Initialize the public submodules from the repository root.
+
+```sh
+git submodule update --init --recursive -- Assets/ExpressionParser Assets/Modules/Database/.CodeGenerator Assets/Modules/Database/.Editor Assets/Modules/Database/Plugins/NVorbis Assets/Modules/GameSession/.CodeGenerator Assets/ModulesShared
+```
+
+Open the project in Unity 6000.0.75f1, as pinned in `ProjectSettings/ProjectVersion.txt`.
+The original game information and links follow below.
+
 Welcome to the official repository for **Event Horizon** - a repository that includes the latest releases, source code, bug reports, and feature requests. This serves as a central point for community engagement and support.
 
 ## Getting Started

@@ -43,6 +43,7 @@ namespace Galaxy.StarContent
             var firstFleet = new Model.Military.PlayerFleet(_database, _playerFleet);
 
             var builder = _combatModelBuilderFactory.Create();
+            builder.StarId = starId;
             builder.PlayerFleet = firstFleet;
             builder.EnemyFleet = CreateFleet(starId);
             builder.Rules = _database.SpecialEventSettings.XmasCombatRules;

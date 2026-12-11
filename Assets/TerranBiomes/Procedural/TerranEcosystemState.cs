@@ -13,14 +13,13 @@
         public static TerranEcosystemState Select(
             int seed)
         {
-            uint hash = Hash(
-                seed + 6151);
+            uint hash = HashSeed(unchecked(seed + 6151));
 
             return (TerranEcosystemState)(
                 hash % 4u);
         }
 
-        private static uint Hash(int value)
+        internal static uint HashSeed(int value)
         {
             unchecked
             {

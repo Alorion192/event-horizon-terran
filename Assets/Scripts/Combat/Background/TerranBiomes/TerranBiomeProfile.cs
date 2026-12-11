@@ -11,6 +11,11 @@ namespace Combat.Background.TerranBiomes
         [SerializeField] private TerranBiomeId _id;
         [SerializeField] private Material _backgroundMaterial;
 
+        [Header("Procedural surface")]
+        [SerializeField] private Shader _proceduralBackgroundShader;
+        [SerializeField] private Texture2D _groundTexture;
+        [SerializeField] private Texture2D _forestTexture;
+
         [Header("Environment only — bases, turrets and wrecks are unchanged")]
         [SerializeField] private GameObject[] _largeDecorations = Array.Empty<GameObject>();
         [SerializeField] private GameObject[] _smallDecorations = Array.Empty<GameObject>();
@@ -19,6 +24,9 @@ namespace Combat.Background.TerranBiomes
 
         public TerranBiomeId Id => _id;
         public Material BackgroundMaterial => _backgroundMaterial;
+        public Shader ProceduralBackgroundShader => _proceduralBackgroundShader;
+        public Texture2D GroundTexture => _groundTexture;
+        public Texture2D ForestTexture => _forestTexture;
 
         public GameObject GetDecoration(TerranDecorKind kind, System.Random random)
         {

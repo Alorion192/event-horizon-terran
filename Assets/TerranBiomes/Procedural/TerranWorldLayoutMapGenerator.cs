@@ -40,7 +40,15 @@ namespace TerranBiomes.Procedural
             int size,
             int seed,
             TerranWorldLayout layout,
-            out TerranWorldLayoutStatistics statistics)
+            out TerranWorldLayoutStatistics statistics) =>
+            GenerateZoneMap(size, seed, layout, out statistics, null);
+
+        internal static byte[] GenerateZoneMap(
+            int size,
+            int seed,
+            TerranWorldLayout layout,
+            out TerranWorldLayoutStatistics statistics,
+            byte[] coastMask)
         {
             if (size < 2)
             {
@@ -60,16 +68,21 @@ namespace TerranBiomes.Procedural
                 {
                     float u = (x + 0.5f) / size;
 
-                    TerranSurfaceZone zone =
-                        layout == TerranWorldLayout.Continental
-                            ? TerranSurfaceZone.Land
-                            : ClassifyIslandZone(
-                                SampleIslandLandScore(
-                                    u,
-                                    v,
-                                    seed));
-
-                    zones[y * size + x] = (byte)zone;
+                    int index = y * size + x;
+                    TerranSurfaceZone zone = TerranSurfaceZone.Land;
+                    if (layout != TerranWorldLayout.Continental)
+                    {
+                        float landScore = SampleIslandLandScore(u, v, seed);
+                        zone = ClassifyIslandZone(landScore);
+                        if (coastMask != null)
+                        {
+                            // The filtered field crosses the waterline at 0.5 and the inland beach edge at 0.75.
+                            const float coastRange = 4f * (LandThreshold - WaterThreshold);
+                            float coast = Mathf.Clamp01(0.5f + (landScore - WaterThreshold) / coastRange);
+                            coastMask[index] = (byte)Mathf.RoundToInt(coast * 255f);
+                        }
+                    }
+                    zones[index] = (byte)zone;
 
                     switch (zone)
                     {

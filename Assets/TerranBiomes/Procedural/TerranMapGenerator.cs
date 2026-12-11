@@ -4,6 +4,18 @@ namespace TerranBiomes.Procedural
 {
     public static class TerranMapGenerator
     {
+        private const int VariantSeedOffset = 41381;
+
+        internal static TerranGeneratedMap GenerateForExploration(int size, int seed, bool dryTerrain = false)
+        {
+            // Two seed buckets use the summer continent. Islands and winter take one each.
+            uint variant = TerranEcosystemStateSelector.HashSeed(unchecked(seed + VariantSeedOffset)) % 4u;
+            var state = variant == 1u ? TerranEcosystemState.Winter : TerranEcosystemState.Summer;
+            var layout = variant == 3u && !dryTerrain ? TerranWorldLayout.Island : TerranWorldLayout.Continental;
+            bool includeRiver = layout == TerranWorldLayout.Continental && !dryTerrain;
+            return Generate(size, seed, layout, TerranVegetationProfile.Mixed, includeRiver, state);
+        }
+
         public static TerranGeneratedMap Generate(
             int size,
             int seed,
@@ -38,12 +50,15 @@ namespace TerranBiomes.Procedural
                         ecosystemState);
             }
 
+            int pixelCount = size * size;
+            var visualCoastMask = layout == TerranWorldLayout.Island ? new byte[pixelCount] : null;
             byte[] surfaceZones =
                 TerranWorldLayoutMapGenerator.GenerateZoneMap(
                     size,
                     seed + 7919,
                     layout,
-                    out TerranWorldLayoutStatistics layoutStats);
+                    out TerranWorldLayoutStatistics layoutStats,
+                    visualCoastMask);
 
             TerranRiverMap river = null;
 
@@ -54,8 +69,6 @@ namespace TerranBiomes.Procedural
                     size,
                     seed + 15401);
             }
-
-            int pixelCount = size * size;
 
             byte[] vegetationMask =
                 new byte[pixelCount];
@@ -178,7 +191,9 @@ namespace TerranBiomes.Procedural
                 spawnMask,
                 seasonalMaskSize,
                 seasonalValues,
-                statistics);
+                statistics,
+                river?.VisualDistance,
+                visualCoastMask);
         }
     }
 }

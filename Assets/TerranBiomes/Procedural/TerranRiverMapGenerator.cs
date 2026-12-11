@@ -30,6 +30,9 @@ namespace TerranBiomes.Procedural
         // 255 — сама река, спавн запрещён.
         public byte[] SpawnMask { get; }
 
+        // Signed distance to the visual edge, centered at 0.5 and spanning eight texels.
+        internal byte[] VisualDistance { get; }
+
         public TerranRiverStatistics Statistics { get; }
 
         internal TerranRiverMap(
@@ -38,6 +41,7 @@ namespace TerranBiomes.Procedural
             TerranRiverStyle style,
             byte[] waterMask,
             byte[] spawnMask,
+            byte[] visualDistance,
             TerranRiverStatistics statistics)
         {
             Size = size;
@@ -45,35 +49,18 @@ namespace TerranBiomes.Procedural
             Style = style;
             WaterMask = waterMask;
             SpawnMask = spawnMask;
+            VisualDistance = visualDistance;
             Statistics = statistics;
         }
     }
 
     public static class TerranRiverMapGenerator
     {
-        private const float BaseHalfWidth = 0.019f;
-        private const float SpawnMargin = 0.015f;
-
-        private const int CenterSmoothingPasses = 2;
-        private const int CenterSmoothingRadius = 5;
-
-        private const int WidthSmoothingPasses = 2;
-        private const int WidthSmoothingRadius = 3;
-
-        private struct RiverStyleSettings
-        {
-            public float WidthMultiplier;
-
-            public float BroadAmplitude;
-            public float MediumAmplitude;
-            public float FineAmplitude;
-
-            public float MinimumWidth;
-            public float MaximumWidth;
-
-            public float BulgeStrength;
-            public float BasinStrength;
-        }
+        private const float BaseHalfWidth = 0.0092f;
+        private const float EdgeFeather = 0.5f;
+        private const float DistanceRange = 4f;
+        private const float SpawnMargin = 0.009f;
+        private const float MaxBankRelief = 0.0042f;
 
         public static TerranRiverMap Generate(
             int size,
@@ -87,413 +74,200 @@ namespace TerranBiomes.Procedural
                     "Texture size must be at least 2.");
             }
 
-            TerranRiverStyle style =
-                forcedStyle ?? SelectStyle(seed);
+            var style = forcedStyle ?? (TerranRiverStyle)(Hash(unchecked(seed + 4099)) % 3u);
+            float spawnEdge = EdgeFeather + SpawnMargin * size;
+            float distanceLimit = Mathf.Max(DistanceRange, spawnEdge);
+            var distances = new float[size * size];
+            Array.Fill(distances, float.PositiveInfinity);
+            RasterizeCourse(distances, size, seed, style, distanceLimit);
 
-            RiverStyleSettings settings =
-                GetSettings(style);
-
-            int pixelCount = size * size;
-
-            byte[] waterMask = new byte[pixelCount];
-            byte[] spawnMask = new byte[pixelCount];
-
-            float[] rawCenters = new float[size];
-            float[] rawHalfWidths = new float[size];
-
-            float baseCenter = Hash01(seed + 17);
-
-            // Положение единственного расширения для Basin.
-            float basinCenter =
-                Hash01(seed + 2467);
-
-            float basinRadius = Mathf.Lerp(
-                0.07f,
-                0.13f,
-                Hash01(seed + 3181));
-
-            for (int y = 0; y < size; y++)
+            var waterMask = new byte[distances.Length];
+            var spawnMask = new byte[distances.Length];
+            var visualDistance = new byte[distances.Length];
+            TerranRiverStatistics statistics = default;
+            for (int i = 0; i < distances.Length; i++)
             {
-                float v = (y + 0.5f) / size;
-
-                float broadMeander =
-                    PeriodicPerlinNoise2D.Fractal(
-                        0.173f,
-                        v,
-                        seed + 503,
-                        1,
-                        3,
-                        0.55f);
-
-                float mediumMeander =
-                    PeriodicPerlinNoise2D.Fractal(
-                        0.731f,
-                        v,
-                        seed + 907,
-                        2,
-                        2,
-                        0.50f);
-
-                float fineMeander =
-                    PeriodicPerlinNoise2D.Fractal(
-                        0.419f,
-                        v,
-                        seed + 1291,
-                        5,
-                        2,
-                        0.45f);
-
-                float widthNoise =
-                    PeriodicPerlinNoise2D.Fractal(
-                        0.287f,
-                        v,
-                        seed + 1699,
-                        3,
-                        2,
-                        0.48f);
-
-                float bulgeNoise =
-                    PeriodicPerlinNoise2D.Fractal(
-                        0.613f,
-                        v,
-                        seed + 2029,
-                        1,
-                        3,
-                        0.55f);
-
-                float bulge = Mathf.SmoothStep(
-                    0f,
-                    1f,
-                    Mathf.InverseLerp(
-                        0.56f,
-                        0.78f,
-                        bulgeNoise));
-
-                float basinDistance =
-                    ToroidalDistance(
-                        v,
-                        basinCenter);
-
-                float basin = 1f - Mathf.SmoothStep(
-                    0f,
-                    1f,
-                    Mathf.InverseLerp(
-                        basinRadius * 0.45f,
-                        basinRadius,
-                        basinDistance));
-
-                rawCenters[y] = Mathf.Repeat(
-                    baseCenter +
-                    (broadMeander - 0.5f) *
-                    settings.BroadAmplitude +
-                    (mediumMeander - 0.5f) *
-                    settings.MediumAmplitude +
-                    (fineMeander - 0.5f) *
-                    settings.FineAmplitude,
-                    1f);
-
-                float width =
-                    BaseHalfWidth *
-                    settings.WidthMultiplier *
-                    Mathf.Lerp(
-                        settings.MinimumWidth,
-                        settings.MaximumWidth,
-                        widthNoise);
-
-                width *= Mathf.Lerp(
-                    1f,
-                    1f + settings.BulgeStrength,
-                    bulge);
-
-                width *= Mathf.Lerp(
-                    1f,
-                    1f + settings.BasinStrength,
-                    basin);
-
-                rawHalfWidths[y] = width;
-            }
-
-            float[] centers = SmoothCircularCenters(
-                rawCenters,
-                CenterSmoothingPasses,
-                CenterSmoothingRadius);
-
-            float[] halfWidths = SmoothCircularValues(
-                rawHalfWidths,
-                WidthSmoothingPasses,
-                WidthSmoothingRadius);
-
-            TerranRiverStatistics statistics =
-                default(TerranRiverStatistics);
-
-            for (int y = 0; y < size; y++)
-            {
-                float center = centers[y];
-                float halfWidth = halfWidths[y];
-
-                float softInnerEdge =
-                    halfWidth * 0.74f;
-
-                float spawnOuterEdge =
-                    halfWidth + SpawnMargin;
-
-                for (int x = 0; x < size; x++)
+                float distance = distances[i];
+                if (distance > distanceLimit)
                 {
-                    float u = (x + 0.5f) / size;
+                    visualDistance[i] = 255;
+                    continue;
+                }
 
-                    float distance =
-                        ToroidalDistance(
-                            u,
-                            center);
+                float edge = Mathf.InverseLerp(-EdgeFeather, EdgeFeather, distance);
+                byte water = (byte)Mathf.RoundToInt((1f - Mathf.SmoothStep(0f, 1f, edge)) * 255f);
+                waterMask[i] = water;
+                float encodedDistance = Mathf.Clamp01(0.5f + distance / (2f * DistanceRange));
+                visualDistance[i] = (byte)Mathf.RoundToInt(encodedDistance * 255f);
 
-                    float edgeProgress =
-                        Mathf.InverseLerp(
-                            softInnerEdge,
-                            halfWidth,
-                            distance);
-
-                    float visualWater =
-                        1f - Mathf.SmoothStep(
-                            0f,
-                            1f,
-                            edgeProgress);
-
-                    int index = y * size + x;
-
-                    byte waterValue =
-                        (byte)Mathf.RoundToInt(
-                            visualWater * 255f);
-
-                    waterMask[index] = waterValue;
-
-                    if (distance <= halfWidth)
-                    {
-                        spawnMask[index] = 255;
-                        statistics.SpawnBlockedPixels++;
-                    }
-                    else if (distance <= spawnOuterEdge)
-                    {
-                        spawnMask[index] = 160;
-                        statistics.SpawnBufferPixels++;
-                    }
-
-                    if (waterValue >= 128)
-                    {
-                        statistics.WaterPixels++;
-                    }
+                if (water >= 128)
+                    statistics.WaterPixels++;
+                if (distance <= EdgeFeather)
+                {
+                    spawnMask[i] = 255;
+                    statistics.SpawnBlockedPixels++;
+                }
+                else if (distance <= spawnEdge)
+                {
+                    spawnMask[i] = 160;
+                    statistics.SpawnBufferPixels++;
                 }
             }
 
-            return new TerranRiverMap(
-                size,
-                seed,
-                style,
-                waterMask,
-                spawnMask,
-                statistics);
+            return new TerranRiverMap(size, seed, style, waterMask, spawnMask, visualDistance, statistics);
         }
 
-        private static TerranRiverStyle SelectStyle(
-            int seed)
+        private static void RasterizeCourse(
+            float[] distances, int size, int seed, TerranRiverStyle style, float padding)
         {
-            uint hash = Hash(seed + 4099);
+            var knots = CreateCourse(seed, style);
+            bool horizontal = (Hash(unchecked(seed + 5741)) & 1u) != 0u;
+            int segmentsPerBend = Mathf.Clamp(size / knots.Length, 8, 48);
+            int segmentCount = knots.Length * segmentsPerBend;
+            float wideningCenter = Hash01(unchecked(seed + 2467));
+            float wideningRadius = Mathf.Lerp(0.045f, 0.10f, Hash01(unchecked(seed + 3181)));
+            float wideningStrength = style == TerranRiverStyle.Basin ? 1.45f : 0.32f;
+            float baseWidth = BaseHalfWidth * size * (style == TerranRiverStyle.Calm ? 0.94f : 1f);
+            float minimumWidth = Mathf.Min(1.16f, size * 0.25f);
+            Vector2 start = SampleCrossSection(knots[0], knots[1] - GetKnot(knots, -1), 0f, out float startWidth);
 
-            return (TerranRiverStyle)(hash % 3u);
-        }
-
-        private static RiverStyleSettings GetSettings(
-            TerranRiverStyle style)
-        {
-            switch (style)
+            for (int bend = 0; bend < knots.Length; bend++)
             {
-                case TerranRiverStyle.Calm:
-                    return new RiverStyleSettings
-                    {
-                        WidthMultiplier = 0.90f,
-
-                        BroadAmplitude = 0.46f,
-                        MediumAmplitude = 0.11f,
-                        FineAmplitude = 0.025f,
-
-                        MinimumWidth = 0.85f,
-                        MaximumWidth = 1.15f,
-
-                        BulgeStrength = 0.15f,
-                        BasinStrength = 0f
-                    };
-
-                case TerranRiverStyle.Basin:
-                    return new RiverStyleSettings
-                    {
-                        WidthMultiplier = 0.95f,
-
-                        BroadAmplitude = 0.66f,
-                        MediumAmplitude = 0.22f,
-                        FineAmplitude = 0.05f,
-
-                        MinimumWidth = 0.80f,
-                        MaximumWidth = 1.20f,
-
-                        BulgeStrength = 0.18f,
-                        BasinStrength = 1.60f
-                    };
-
-                default:
-                    return new RiverStyleSettings
-                    {
-                        WidthMultiplier = 1f,
-
-                        BroadAmplitude = 0.96f,
-                        MediumAmplitude = 0.36f,
-                        FineAmplitude = 0.08f,
-
-                        MinimumWidth = 0.72f,
-                        MaximumWidth = 1.30f,
-
-                        BulgeStrength = 0.35f,
-                        BasinStrength = 0f
-                    };
-            }
-        }
-
-        private static float[] SmoothCircularCenters(
-            float[] source,
-            int passes,
-            int radius)
-        {
-            int length = source.Length;
-
-            float[] current =
-                (float[])source.Clone();
-
-            float[] next =
-                new float[length];
-
-            for (int pass = 0; pass < passes; pass++)
-            {
-                for (int i = 0; i < length; i++)
+                Vector2 before = GetKnot(knots, bend - 1);
+                Vector2 from = knots[bend];
+                Vector2 to = GetKnot(knots, bend + 1);
+                Vector2 after = GetKnot(knots, bend + 2);
+                for (int step = 1; step <= segmentsPerBend; step++)
                 {
-                    float vectorX = 0f;
-                    float vectorY = 0f;
-
-                    for (int offset = -radius;
-                         offset <= radius;
-                         offset++)
-                    {
-                        int index = PositiveModulo(
-                            i + offset,
-                            length);
-
-                        float weight =
-                            radius + 1 -
-                            Mathf.Abs(offset);
-
-                        float angle =
-                            current[index] *
-                            Mathf.PI * 2f;
-
-                        vectorX +=
-                            Mathf.Cos(angle) * weight;
-
-                        vectorY +=
-                            Mathf.Sin(angle) * weight;
-                    }
-
-                    float resultAngle =
-                        Mathf.Atan2(
-                            vectorY,
-                            vectorX);
-
-                    next[i] = Mathf.Repeat(
-                        resultAngle /
-                        (Mathf.PI * 2f),
-                        1f);
+                    float t = (float)step / segmentsPerBend;
+                    Vector2 point = SampleBend(before, from, to, after, t, out Vector2 tangent);
+                    float position = (float)(bend * segmentsPerBend + step) / segmentCount;
+                    Vector2 end = SampleCrossSection(point, tangent, position, out float endWidth);
+                    RasterizeSegment(distances, size, start, end, startWidth, endWidth, padding);
+                    start = end;
+                    startWidth = endWidth;
                 }
-
-                Swap(ref current, ref next);
             }
 
-            return current;
-        }
-
-        private static float[] SmoothCircularValues(
-            float[] source,
-            int passes,
-            int radius)
-        {
-            int length = source.Length;
-
-            float[] current =
-                (float[])source.Clone();
-
-            float[] next =
-                new float[length];
-
-            for (int pass = 0; pass < passes; pass++)
+            Vector2 SampleCrossSection(Vector2 point, Vector2 tangent, float position, out float halfWidth)
             {
-                for (int i = 0; i < length; i++)
-                {
-                    float total = 0f;
-                    float totalWeight = 0f;
+                float width = SampleWidth(position);
+                float relief = Mathf.Min(width * 0.43f, MaxBankRelief * size);
+                float left = Mathf.Max(minimumWidth, width + relief * SampleBankRelief(point, unchecked(seed + 1291)));
+                float right = Mathf.Max(minimumWidth, width + relief * SampleBankRelief(point, unchecked(seed + 4889)));
 
-                    for (int offset = -radius;
-                         offset <= radius;
-                         offset++)
-                    {
-                        int index = PositiveModulo(
-                            i + offset,
-                            length);
-
-                        float weight =
-                            radius + 1 -
-                            Mathf.Abs(offset);
-
-                        total +=
-                            current[index] * weight;
-
-                        totalWeight += weight;
-                    }
-
-                    next[i] =
-                        total / totalWeight;
-                }
-
-                Swap(ref current, ref next);
+                // Fit a cross-section to both banks and feed the same shape to the distance rasterizer.
+                Vector2 normal = new Vector2(-tangent.y, tangent.x).normalized;
+                Vector2 shiftedCenter = point + normal * ((left - right) * 0.5f / size);
+                halfWidth = (left + right) * 0.5f;
+                return ToTexels(shiftedCenter, size, horizontal);
             }
 
-            return current;
+            float SampleWidth(float position)
+            {
+                float noise = PeriodicPerlinNoise2D.Fractal(0.287f, position, unchecked(seed + 1699), 4, 2);
+                float reach = Mathf.InverseLerp(0.32f, 0.68f, noise);
+                float width = baseWidth * Mathf.SmoothStep(0.63f, 1.46f, reach);
+                float delta = Mathf.Abs(Mathf.Repeat(position - wideningCenter + 0.5f, 1f) - 0.5f);
+                float widening = 1f + wideningStrength * Mathf.SmoothStep(1f, 0f, delta / wideningRadius);
+                return Mathf.Max(minimumWidth, width * widening);
+            }
         }
 
-        private static float ToroidalDistance(
-            float first,
-            float second)
+        private static Vector2[] CreateCourse(int seed, TerranRiverStyle style)
         {
-            float difference =
-                Mathf.Abs(first - second);
+            int count = 6 + (int)(Hash(unchecked(seed + 6311)) % 3u);
+            float amplitude = style == TerranRiverStyle.Meandering ? 0.22f : 0.165f;
+            if (style == TerranRiverStyle.Basin)
+                amplitude = 0.185f;
 
-            return Mathf.Min(
-                difference,
-                1f - difference);
+            float center = Hash01(unchecked(seed + 17));
+            float phase = Hash01(unchecked(seed + 3671));
+            int right = (int)(Hash(unchecked(seed + 8599)) % (uint)count);
+            int left = (right + 2 + (int)(Hash(unchecked(seed + 9463)) % (uint)(count - 3))) % count;
+            var knots = new Vector2[count];
+
+            // Uneven spacing and asymmetric bend sizes give short turns and long sweeps.
+            for (int i = 0; i < count; i++)
+            {
+                float offset = (Hash01(unchecked(seed + 7883 + i * 937)) - 0.5f) * 1.44f;
+                float spacing = (Hash01(unchecked(seed + 4259 + i * 8191)) - 0.5f) * 0.95f;
+                knots[i] = new Vector2(center + offset * amplitude, phase + (i + spacing) / count);
+            }
+            knots[right].x = center + amplitude;
+            knots[left].x = center - 0.86f * amplitude;
+            return knots;
         }
 
-        private static int PositiveModulo(
-            int value,
-            int modulo)
+        private static Vector2 GetKnot(Vector2[] knots, int index)
+        {
+            int wrapped = PositiveModulo(index, knots.Length);
+            // The curve in the next tile is translated by one period along its course.
+            return knots[wrapped] + Vector2.up * ((index - wrapped) / knots.Length);
+        }
+
+        private static float SampleBankRelief(Vector2 point, int seed)
+        {
+            float noise = PeriodicPerlinNoise2D.Fractal(point.x, point.y, seed, 26, 2, 0.42f);
+            return Mathf.SmoothStep(-1f, 1f, Mathf.InverseLerp(0.31f, 0.69f, noise));
+        }
+
+        private static Vector2 SampleBend(
+            Vector2 before, Vector2 start, Vector2 end, Vector2 after, float t, out Vector2 tangent)
+        {
+            // Catmull-Rom derivatives keep the bank normals continuous at the joins.
+            if (t == 1f)
+            {
+                tangent = after - start;
+                return end;
+            }
+
+            Vector2 linear = end - before;
+            Vector2 quadratic = 2f * before - 5f * start + 4f * end - after;
+            Vector2 cubic = 3f * start - before - 3f * end + after;
+            tangent = linear + t * (2f * quadratic + 3f * t * cubic);
+            return start + 0.5f * t * (linear + t * (quadratic + t * cubic));
+        }
+
+        private static Vector2 ToTexels(Vector2 point, int size, bool horizontal)
+        {
+            return (horizontal ? new Vector2(point.y, point.x) : point) * size;
+        }
+
+        private static void RasterizeSegment(
+            float[] distances, int size, Vector2 start, Vector2 end, float startWidth, float endWidth, float padding)
+        {
+            Vector2 direction = end - start;
+            float inverseLengthSquared = 1f / Mathf.Max(direction.sqrMagnitude, 1e-8f);
+            float reach = Mathf.Max(startWidth, endWidth) + padding;
+            int minX = Mathf.FloorToInt(Mathf.Min(start.x, end.x) - reach);
+            int maxX = Mathf.FloorToInt(Mathf.Max(start.x, end.x) + reach);
+            int minY = Mathf.FloorToInt(Mathf.Min(start.y, end.y) - reach);
+            int maxY = Mathf.FloorToInt(Mathf.Max(start.y, end.y) + reach);
+
+            // Visit the segment's neighborhood in unwrapped coordinates on the periodic map.
+            for (int y = minY; y <= maxY; y++)
+            {
+                int row = PositiveModulo(y, size) * size;
+                float dy = y + 0.5f - start.y;
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float dx = x + 0.5f - start.x;
+                    float t = Mathf.Clamp01((dx * direction.x + dy * direction.y) * inverseLengthSquared);
+                    float normalX = dx - t * direction.x;
+                    float normalY = dy - t * direction.y;
+                    float distance = Mathf.Sqrt(normalX * normalX + normalY * normalY) -
+                        Mathf.Lerp(startWidth, endWidth, t);
+                    int index = row + PositiveModulo(x, size);
+                    distances[index] = Mathf.Min(distances[index], distance);
+                }
+            }
+        }
+
+        private static int PositiveModulo(int value, int modulo)
         {
             int result = value % modulo;
-
-            return result < 0
-                ? result + modulo
-                : result;
-        }
-
-        private static void Swap(
-            ref float[] first,
-            ref float[] second)
-        {
-            float[] temporary = first;
-            first = second;
-            second = temporary;
+            return result < 0 ? result + modulo : result;
         }
 
         private static uint Hash(int value)
@@ -501,22 +275,18 @@ namespace TerranBiomes.Procedural
             unchecked
             {
                 uint hash = (uint)value;
-
                 hash ^= hash >> 16;
                 hash *= 0x7FEB352Du;
                 hash ^= hash >> 15;
                 hash *= 0x846CA68Bu;
                 hash ^= hash >> 16;
-
                 return hash;
             }
         }
 
         private static float Hash01(int value)
         {
-            return
-                (Hash(value) & 0x00FFFFFFu) /
-                16777215f;
+            return (Hash(value) & 0x00FFFFFFu) / 16777215f;
         }
     }
 }

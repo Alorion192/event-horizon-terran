@@ -20,6 +20,17 @@ MonoBehaviour:
   _barrenPlanets:
   - {fileID: 21300000, guid: 3fa06e631e9250f49b5238ee802cd7bb, type: 3}
   - {fileID: 21300000, guid: cb75aa236d8375344954d7586aa24c77, type: 3}
+  _volcanicPlanets:
+  - {fileID: 21300000, guid: 956d5b800f90421ca539d9eac1a383cf, type: 3}
+  - {fileID: 21300000, guid: 8cc6dabdd8c143b49951e62fafec7941, type: 3}
+  _volcanicGlowMasks:
+  - {fileID: 21300000, guid: 0a185389b3914a8e899d922bf64b43d1, type: 3}
+  - {fileID: 21300000, guid: aea20b0aace14309b0a341ad487fbc67, type: 3}
+  _lavaOceanPlanet: {fileID: 21300000, guid: 01a2617427b7756e95957cc26953f013, type: 3}
+  _lavaOceanGlow: {fileID: 21300000, guid: 01a2617427b771cf82c23338316e50ee, type: 3}
+  _cooledVolcanicPlanet: {fileID: 21300000, guid: 01a2617427b77b639d88fd4f2d2985d8, type: 3}
+  _cooledVolcanicGlow: {fileID: 21300000, guid: 01a2617427b77cbfa84f7df11dc5d344, type: 3}
+  _planetLighting: {fileID: 2100000, guid: 01a26188c4597c96980c91f0ecfdfec1, type: 2}
   _terranPlanets:
   - {fileID: 21300000, guid: a1c68e3a68fb40748a6497a6653d7969, type: 3}
   - {fileID: 21300000, guid: 9f94a8a9a0be7114dbb2cc68ece61c72, type: 3}

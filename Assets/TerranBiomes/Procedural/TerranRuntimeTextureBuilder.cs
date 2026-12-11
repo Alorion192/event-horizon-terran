@@ -6,67 +6,118 @@ namespace TerranBiomes.Procedural
     {
         private const int VisualBlurPasses = 3;
 
-        public static Texture2D Build(
-            TerranGeneratedMap map)
+        public static Texture2D Build(TerranGeneratedMap map)
         {
+            return Build(map, false, out _);
+        }
+
+        public static Texture2D BuildWithSurfaceBlendMask(
+            TerranGeneratedMap map, out Texture2D blendMask)
+        {
+            return Build(map, true, out blendMask);
+        }
+
+        internal static void ApplySurfacePalette(Material material, TerranGeneratedMap map)
+        {
+            var palette = TerranStatePalette.Get(map.EcosystemState, map.Seed);
+            bool island = map.VisualCoastMask != null;
+            material.SetColor("_RiverColor", map.VisualRiverDistance != null ? (Color)palette.Water : Color.clear);
+            material.SetColor("_IslandWaterColor", island ? (Color)palette.Water : Color.clear);
+            material.SetColor("_IslandSandColor", island ? (Color)palette.Coast : Color.clear);
+            material.SetVector("_SeedMeadowTint", palette.MeadowTint);
+            material.SetVector("_SeedForestTint", palette.ForestTint);
+            material.SetVector("_SeedStoneTint", palette.StoneTint);
+        }
+
+        private static Texture2D Build(
+            TerranGeneratedMap map, bool buildBlendMask, out Texture2D blendMask)
+        {
+            blendMask = null;
             if (map == null)
-            {
                 return null;
-            }
 
-            Texture2D texture = new Texture2D(
-                map.Size,
-                map.Size,
-                TextureFormat.RGBA32,
-                false,
-                false);
-
-            texture.name =
-                "Terran Procedural " +
-                map.Seed;
-
-            texture.wrapMode =
-                TextureWrapMode.Repeat;
-
-            texture.filterMode =
-                FilterMode.Bilinear;
-
-            Color32[] pixels =
-                new Color32[
-                    map.Size * map.Size];
-
-            TerranStatePalette palette =
-                TerranStatePalette.Get(
-                    map.EcosystemState);
-
-            float[] visualVegetation =
-                BuildVisualVegetation(map);
+            int pixelCount = map.Size * map.Size;
+            var pixels = new Color32[pixelCount];
+            var blendPixels = buildBlendMask ? new Color32[pixelCount] : null;
+            var palette = TerranStatePalette.Get(map.EcosystemState, map.Seed);
+            var visualVegetation = BuildVisualVegetation(map);
+            bool renderRiverInShader = buildBlendMask && map.VisualRiverDistance != null;
+            var waterline = buildBlendMask ? map.VisualRiverDistance ?? map.VisualCoastMask : null;
 
             for (int y = 0; y < map.Size; y++)
             {
+                float v = (y + 0.5f) / map.Size;
                 for (int x = 0; x < map.Size; x++)
                 {
-                    int index =
-                        y * map.Size + x;
+                    int index = y * map.Size + x;
+                    float vegetation = visualVegetation[index];
+                    Color32 pixel = BuildPixel(map, palette, vegetation, x, y, index, renderRiverInShader);
+                    if (waterline != null)
+                        pixel.a = waterline[index];
+                    pixels[index] = pixel;
 
-                    pixels[index] =
-                        BuildPixel(
-                            map,
-                            palette,
-                            visualVegetation[index],
-                            x,
-                            y,
-                            index);
+                    if (blendPixels != null)
+                        blendPixels[index] = BuildSurfaceBlendPixel(
+                            map, index, vegetation, (x + 0.5f) / map.Size, v);
                 }
             }
 
-            texture.SetPixels32(pixels);
+            var surface = CreateTexture(map.Size, "Terran Procedural " + map.Seed, pixels, linear: false);
+            try
+            {
+                if (blendPixels != null)
+                    blendMask = CreateTexture(map.Size, "Terran Surface Blend " + map.Seed, blendPixels, linear: true);
+                return surface;
+            }
+            catch
+            {
+                Object.Destroy(surface);
+                throw;
+            }
+        }
 
-            // После загрузки текстуры на GPU
-            // CPU-копия пикселей нам больше не нужна.
-            texture.Apply(false, true);
+        private static Texture2D CreateTexture(int size, string textureName, Color32[] pixels, bool linear)
+        {
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false, linear)
+            {
+                name = textureName,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
 
-            return texture;
+            try
+            {
+                texture.SetPixels32(pixels);
+                texture.Apply(false, true);
+                return texture;
+            }
+            catch
+            {
+                Object.Destroy(texture);
+                throw;
+            }
+        }
+
+        private static Color32 BuildSurfaceBlendPixel(
+            TerranGeneratedMap map, int index, float vegetation, float u, float v)
+        {
+            // B and A carry a seed-dependent UV warp. Build it across the whole
+            // tile so the filtered warp stays continuous at shores and rivers.
+            float warpX = PeriodicPerlinNoise2D.Fractal(u, v, unchecked(map.Seed + 6719), 3, 1);
+            float warpY = PeriodicPerlinNoise2D.Fractal(u, v, unchecked(map.Seed + 9241), 4, 1);
+            byte warpU = (byte)Mathf.RoundToInt(warpX * 255f);
+            byte warpV = (byte)Mathf.RoundToInt(warpY * 255f);
+
+            if (map.SurfaceZones[index] != (byte)TerranSurfaceZone.Land ||
+                map.WaterMask[index] != 0 ||
+                map.VegetationMask[index] == 0)
+            {
+                return new Color32(0, 0, warpU, warpV);
+            }
+
+            // The smoothed source runs from Meadow (85) through Mixed (170) to Forest (255).
+            float forest = Mathf.InverseLerp(85f, 255f, vegetation);
+            return new Color32((byte)Mathf.RoundToInt(forest * 255f), 255, warpU, warpV);
         }
 
         private static float[] BuildVisualVegetation(
@@ -220,13 +271,47 @@ namespace TerranBiomes.Procedural
             return true;
         }
 
+        internal static Color? SampleGroundColor(TerranGeneratedMap map, Vector2 center, Vector2 extent)
+        {
+            var palette = TerranStatePalette.Get(map.EcosystemState, map.Seed);
+            var total = Color.clear;
+            int samples = 0;
+            // Average the footprint so a single pebble or a patch of vegetation does not set the tint.
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                int y = PositiveModulo(Mathf.FloorToInt((center.y + dy * extent.y) * map.Size), map.Size);
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int x = PositiveModulo(Mathf.FloorToInt((center.x + dx * extent.x) * map.Size), map.Size);
+                    int index = y * map.Size + x;
+                    if (map.WaterMask[index] >= 128)
+                        continue;
+
+                    Color ground = BuildPixel(map, palette, map.VegetationMask[index], x, y, index, renderRiverInShader: true);
+                    if (map.VisualCoastMask != null)
+                    {
+                        // Approximate the beach-to-land blend in ShadeIslandCoast before adding fine surface grain.
+                        float shore = map.VisualCoastMask[index] / 255f - 0.5f;
+                        float inland = Smooth01(Mathf.InverseLerp(0.145f, 0.322f, shore));
+                        ground = Color.Lerp(palette.Coast, ground, inland);
+                    }
+
+                    total += ground;
+                    samples++;
+                }
+            }
+
+            return samples > 0 ? total / samples : (Color?)null;
+        }
+
         private static Color32 BuildPixel(
             TerranGeneratedMap map,
             TerranStatePalette palette,
             float visualVegetation,
             int x,
             int y,
-            int index)
+            int index,
+            bool renderRiverInShader)
         {
             TerranSurfaceZone zone =
                 (TerranSurfaceZone)
@@ -257,9 +342,7 @@ namespace TerranBiomes.Procedural
                     y,
                     map.VegetationMask[index]);
 
-            float water =
-                map.WaterMask[index] /
-                255f;
+            float water = renderRiverInShader ? 0f : map.WaterMask[index] / 255f;
 
             Color32 baseColor =
                 Color32.Lerp(
@@ -498,22 +581,14 @@ namespace TerranBiomes.Procedural
             }
         }
 
-        private static float SampleSeasonalMask(
-            TerranGeneratedMap map,
-            int mapX,
-            int mapY)
+        private static float SampleSeasonalMask(TerranGeneratedMap map, int mapX, int mapY)
         {
-            int size =
-                map.SeasonalMaskSize;
+            return SampleSeasonalMask(map.SeasonalMask, map.SeasonalMaskSize,
+                (mapX + 0.5f) / map.Size, (mapY + 0.5f) / map.Size);
+        }
 
-            float u =
-                (mapX + 0.5f) /
-                map.Size;
-
-            float v =
-                (mapY + 0.5f) /
-                map.Size;
-
+        internal static float SampleSeasonalMask(byte[] mask, int size, float u, float v)
+        {
             float px =
                 u * size - 0.5f;
 
@@ -549,22 +624,22 @@ namespace TerranBiomes.Procedural
                 size);
 
             float a =
-                map.SeasonalMask[
+                mask[
                     y0 * size + x0] /
                 255f;
 
             float b =
-                map.SeasonalMask[
+                mask[
                     y0 * size + x1] /
                 255f;
 
             float c =
-                map.SeasonalMask[
+                mask[
                     y1 * size + x0] /
                 255f;
 
             float d =
-                map.SeasonalMask[
+                mask[
                     y1 * size + x1] /
                 255f;
 

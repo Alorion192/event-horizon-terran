@@ -85,6 +85,7 @@ namespace Galaxy.StarContent
             var enemyFleet = new Model.Military.SingleShip(new EnemyShip(GetEnemyShip(starId), _database), ailevel);
 
             var builder = _combatModelBuilderFactory.Create();
+            builder.StarId = starId;
             builder.PlayerFleet = playerFleet;
             builder.EnemyFleet = enemyFleet;
             builder.Rules = _database.GalaxySettings.ChallengeCombatRules ?? _database.CombatSettings.DefaultCombatRules;

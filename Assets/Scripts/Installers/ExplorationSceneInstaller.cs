@@ -1,4 +1,5 @@
 ﻿using Combat;
+using Combat.Background;
 using Combat.Ai;
 using Combat.Collision.Manager;
 using Services.Messenger;
@@ -17,6 +18,8 @@ namespace Installers
 {
     public class ExplorationSceneInstaller : MonoInstaller<ExplorationSceneInstaller>
     {
+        [Inject] private readonly Planet _planet;
+
         [SerializeField] private ShipStatsPanel _playerStatsPanel;
         [SerializeField] private ShipStatsPanel _enemyStatsPanel;
         [SerializeField] private ShipControlsPanel _shipControlsPanel;
@@ -41,8 +44,12 @@ namespace Installers
             Container.Bind<ShipControlsPanel>().FromInstance(_shipControlsPanel);
             Container.Bind<RadarPanel>().FromInstance(_radarPanel);
             Container.Bind<Settings>().FromInstance(_settings);
+            var background = _camera != null ? _camera.GetComponentInChildren<PlanetBackground>() : null;
+            if (background != null)
+                Container.Bind<PlanetBackground>().FromInstance(background);
             Container.Bind<WeaponFactory>().AsSingle();
-            Container.Bind<ShipFactory>().AsSingle().WithArguments(new ShipFactory.Settings { Shadows = true, StaticWrecks = true });
+            bool groundShadows = _planet.Type != PlanetType.Asteroids;
+            Container.Bind<ShipFactory>().AsSingle().WithArguments(new ShipFactory.Settings { Shadows = groundShadows, StaticWrecks = groundShadows });
             Container.Bind<ControllerFactory>().AsSingle();
             Container.Bind<SpaceObjectFactory>().AsSingle();
             Container.Bind<DeviceFactory>().AsSingle();

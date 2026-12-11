@@ -1041,6 +1041,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cb2c6b3ad7a39154093744b5fb420299, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  _embeddedPlaylist: {fileID: 11400000, guid: 5c9c1e0875a08a049b387d63c44c5703, type: 2}
 --- !u!1 &1286594670
 GameObject:
   m_ObjectHideFlags: 0

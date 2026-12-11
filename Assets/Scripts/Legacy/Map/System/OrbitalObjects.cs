@@ -54,6 +54,7 @@ namespace StarSystem
 			PandemicObject.SetActive(false);
 
             _planets.Clear();
+            _asteroidBelts.Clear();
 			_objects.Clear();
 			GetComponent<FleetObjects>().Cleanup();
 			gameObject.SetActive(false);
@@ -80,6 +81,22 @@ namespace StarSystem
 			return -1;
 		}
 
+        public int TryGetAsteroidBelt(ref Vector2 position)
+        {
+            Vector2 localPosition = transform.InverseTransformPoint(position);
+            float radius = localPosition.magnitude;
+            foreach (var belt in _asteroidBelts)
+            {
+                if (Mathf.Abs(radius - belt.Radius) > belt.HalfWidth)
+                    continue;
+
+                position = localPosition.normalized * belt.Radius;
+                return belt.Index;
+            }
+
+            return -1;
+        }
+
 		public Galaxy.StarObjectType TryGetPointOfInterest(ref Vector2 position)
 		{
 			foreach (var item in _objects)
@@ -105,6 +122,7 @@ namespace StarSystem
         private void CreatePlanets(Color color, int starId, IEnumerator<Circle> orbitEnumerator)
 		{
 			_planets.Clear();
+            _asteroidBelts.Clear();
 
 			var planets = _planetFactory.CreatePlanets(starId);
 			var random = new System.Random(starId);
@@ -117,7 +135,7 @@ namespace StarSystem
 			    if (item.Type == PlanetType.Asteroids)
 			    {
 			        asteroidBeltEnumerator.MoveNext();
-			        CreateAsteroidBelt(asteroidBeltEnumerator.Current, color);
+			        CreateAsteroidBelt(asteroidBeltEnumerator.Current, item.Index);
 			    }
 			    else
 			    {
@@ -137,15 +155,15 @@ namespace StarSystem
 
 		private Planet CreatePlanet(Planet planetObject, Game.Exploration.Planet model, Color color, System.Random random)
 		{
-			planetObject.Image.sprite = _planetSettings.GetPlanetImage(model.Type, model.Seed);
-
             planetObject.transform.localScale = Vector3.one*0.5f*(model.Size + 1f)*MaxPlanetSize;
 			_lastAngle += 60 + random.Next(240);
 			var localRotation = random.Next(360);
 
             planetObject.transform.localPosition = RotationHelpers.Direction(_lastAngle)*_orbitRadius;
             planetObject.transform.localEulerAngles = new Vector3(0,0,localRotation);
-            planetObject.Mask.color = color;
+            var towardStar = planetObject.Image.transform.InverseTransformDirection(transform.position - planetObject.transform.position);
+            planetObject.SetAppearance(_planetSettings, model, towardStar, color);
+            planetObject.Mask.color = GameContent.PlanetSettings.GetLightingMaskColor(model, color);
             planetObject.Mask.transform.localEulerAngles = new Vector3(0,0,_lastAngle - localRotation);
 			
 			_planets.Add(planetObject);
@@ -166,12 +184,14 @@ namespace StarSystem
 			return starBaseObject;
 		}
 
-		void CreateAsteroidBelt(Circle gameObject, Color color)
-		{
-            gameObject.transform.localPosition = Vector3.zero;
-            gameObject.transform.localScale = Vector3.one*(_orbitRadius + gameObject.Thickness/2);
-			_orbitRadius += OrbitDistance;
-		}
+        private void CreateAsteroidBelt(Circle belt, int index)
+        {
+            belt.transform.localPosition = Vector3.zero;
+            belt.transform.localScale = Vector3.one * (_orbitRadius + belt.Thickness * 0.5f);
+            // The ring is made of small sprites with gaps, so select its full width with a little padding.
+            _asteroidBelts.Add((index, _orbitRadius, belt.Thickness * 0.5f + 0.32f));
+            _orbitRadius += OrbitDistance;
+        }
 
 		private void CreateCapital(StarBase starBaseObject, GameModel.Region region, Color color)
 		{
@@ -321,6 +341,7 @@ namespace StarSystem
 		private int _orbitRadius;
 		private int _lastAngle;
 		private List<Planet> _planets = new List<Planet>();
+        private readonly List<(int Index, float Radius, float HalfWidth)> _asteroidBelts = new();
 		private Dictionary<GameObject, Galaxy.StarObjectType> _objects = new Dictionary<GameObject, Galaxy.StarObjectType>();
 	}
 }

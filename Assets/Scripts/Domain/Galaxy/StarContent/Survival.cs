@@ -43,6 +43,7 @@ namespace Galaxy.StarContent
             var secondFleet = CreateFleet(starId);
 
             var builder = _combatModelBuilderFactory.Create();
+            builder.StarId = starId;
             builder.PlayerFleet = firstFleet;
             builder.EnemyFleet = secondFleet;
             builder.Rules = _database.GalaxySettings.SurvivalCombatRules ?? _database.CombatSettings.DefaultCombatRules;

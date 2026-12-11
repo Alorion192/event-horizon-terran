@@ -34,6 +34,7 @@ namespace Combat.Domain
 
         public CombatRules Rules { get; set; }
         public int StarLevel { get; set; }
+        public int? StarId { get; set; }
 
         public void AddSpecialReward(IProduct item)
         {
@@ -59,6 +60,7 @@ namespace Combat.Domain
 
 			model.SpecialRewards = specialLoot != null ? _specialReward.Concat(specialLoot) : _specialReward;
 			model.Rules = rules;
+            model.StarId = StarId;
 
             return model;
         }

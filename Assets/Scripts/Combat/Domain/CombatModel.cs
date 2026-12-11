@@ -30,6 +30,7 @@ namespace Combat.Domain
         }
 
         public CombatRulesAdapter Rules { get; set; }
+        public int? StarId { get; set; }
 
         public IReward GetReward(LootGenerator lootGenerator, PlayerSkills playerSkills, Galaxy.Star currentStar)
         {

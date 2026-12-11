@@ -79,6 +79,13 @@ namespace StarSystem
                 return true;
             }
 
+            int beltId = Objects.TryGetAsteroidBelt(ref position);
+            if (beltId >= 0)
+            {
+                _messenger.Broadcast(EventType.ArrivedToPlanet, beltId);
+                return true;
+            }
+
 			if (!existingOnly)
                 _messenger.Broadcast(EventType.ArrivedToObject, Galaxy.StarObjectType.Undefined);
 

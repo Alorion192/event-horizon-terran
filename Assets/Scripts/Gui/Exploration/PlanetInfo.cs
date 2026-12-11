@@ -20,30 +20,45 @@ namespace Gui.Exploration
 
 		[SerializeField] private GameContent.PlanetSettings _planetSettings;
 
+        private Material _lighting;
+
         public void UpdatePlanet(Planet planet)
 		{
-		    if (Mask != null)
-		    {
-                if (planet.Type == PlanetType.Infected)
+            bool isPlanet = planet.Type != PlanetType.Asteroids;
+            if (isPlanet && _lighting == null)
+                _lighting = _planetSettings.CreateLightingMaterial();
+            var material = isPlanet ? _lighting : null;
+            var star = isPlanet ? GameContent.PlanetSettings.GetStarLight(planet.StarId) : Color.white;
+            if (Mask != null)
+            {
+                bool showMask = material == null && planet.Type is not (PlanetType.Infected or PlanetType.Asteroids);
+                Mask.gameObject.SetActive(showMask);
+                if (showMask)
                 {
-                    Mask.gameObject.SetActive(false);
-                }
-                else
-                {
-                    Mask.gameObject.SetActive(true);
                     Mask.transform.localEulerAngles = new Vector3(0, 0, _random.RandomInt(planet.StarId + planet.Index, 360));
-                    Mask.color = Color.Lerp(Star.GetStarColor(planet.StarId), new Color(1f, 1f, 1f, 0f), 0.6f);
-
-			    }
+                    var shade = Color.Lerp(star, new Color(1f, 1f, 1f, 0f), 0.6f);
+                    Mask.color = GameContent.PlanetSettings.GetLightingMaskColor(planet, shade);
+                }
             }
 
 			if (ExploredMark)
 		        ExploredMark.SetActive(planet.ObjectivesExplored == planet.TotalObjectives);
 
             NameText.text = planet.Name;
-			TypeText.text = planet.Type.Name(_localization);
-			Icon.sprite = _planetSettings.GetPlanetImage(planet.Type, planet.Seed);
+            TypeText.text = planet.HasVolcanicSurface
+                ? _localization.GetString("$PlanetTypeBarrenVolcanic")
+                : planet.Type.Name(_localization);
+			var (image, imageTint) = _planetSettings.LightPlanet(planet, material, new Vector2(-0.80f, 0.60f), star);
+			Icon.sprite = image;
+            Icon.color = imageTint;
+            Icon.material = material;
 			Icon.rectTransform.localScale = (planet.Size + 1f)*0.5f*Vector3.one;
 		}
+
+        private void OnDestroy()
+        {
+            if (_lighting != null)
+                Destroy(_lighting);
+        }
 	}
 }

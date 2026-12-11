@@ -33,6 +33,7 @@ namespace Galaxy.StarContent
 			var defenderFleet = Fleet.Capital(region, _database);
 
 			var builder = _combatModelBuilderFactory.Create();
+            builder.StarId = starId;
 			builder.PlayerFleet = playerFleet;
 			builder.EnemyFleet = defenderFleet;
             builder.Rules = _database.GalaxySettings.StarbaseCombatRules ?? _database.CombatSettings.DefaultCombatRules;

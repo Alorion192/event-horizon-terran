@@ -6,6 +6,7 @@ using GameDatabase.Model;
 using Session;
 using GameServices.Random;
 using Services.Localization;
+using TerranBiomes.Procedural;
 using UnityEngine;
 using Zenject;
 
@@ -108,6 +109,9 @@ namespace Game.Exploration
         public int Index { get; private set; }
         public int StarId { get; private set; }
         public PlanetType Type { get; private set; }
+        public bool HasVolcanicSurface => Type == PlanetType.Barren &&
+            TerranEcosystemStateSelector.HashSeed(unchecked(Seed + 57689)) % 4u == 0u;
+        internal VolcanicBiome? VolcanicBiome => HasVolcanicSurface ? VolcanicSurfaceStyle.SelectBiome(Seed) : null;
         public float Size { get; private set; }
         public Color Color { get; private set; }
         public int Level { get; private set; }

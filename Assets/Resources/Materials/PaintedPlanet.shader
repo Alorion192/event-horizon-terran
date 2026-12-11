@@ -1,0 +1,121 @@
+Shader "EventHorizon/Painted Planet"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Planet", 2D) = "white" {}
+        [PerRendererData] _AlphaTex ("External alpha", 2D) = "white" {}
+        [PerRendererData] _EnableExternalAlpha ("Enable external alpha", Float) = 0
+        [HideInInspector] _RendererColor ("Renderer color", Color) = (1, 1, 1, 1)
+        [HideInInspector] _Flip ("Flip", Vector) = (1, 1, 1, 1)
+        _Color ("Tint", Color) = (1, 1, 1, 1)
+        [NoScaleOffset] _GlowTex ("Lava glow mask", 2D) = "black" {}
+        [HideInInspector] _SpriteUV ("Planet UV origin and inverse size", Vector) = (0, 0, 1, 1)
+        [HideInInspector] _GlowUV ("Glow UV origin and size", Vector) = (0, 0, 1, 1)
+        _LightDirection ("Direction to star", Vector) = (-0.68, 0.45, 0.58, 0)
+        _LightTint ("Star light", Color) = (1, 0.96, 0.90, 1)
+        _Atmosphere ("Atmospheric rim", Color) = (0.44, 0.61, 0.82, 0.19)
+        _LavaPalette ("Lava color", Color) = (0.95, 0.46, 0.22, 0)
+
+        [HideInInspector] _StencilComp ("Stencil comparison", Float) = 8
+        [HideInInspector] _Stencil ("Stencil ID", Float) = 0
+        [HideInInspector] _StencilOp ("Stencil operation", Float) = 0
+        [HideInInspector] _StencilWriteMask ("Stencil write mask", Float) = 255
+        [HideInInspector] _StencilReadMask ("Stencil read mask", Float) = 255
+        [HideInInspector] _ColorMask ("Color mask", Float) = 15
+    }
+
+    SubShader
+    {
+        Tags { "Queue" = "Transparent" "RenderType" = "Transparent" "CanUseSpriteAtlas" = "True" "IgnoreProjector" = "True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend One OneMinusSrcAlpha
+        ColorMask [_ColorMask]
+        Stencil
+        {
+            Ref [_Stencil]
+            Comp [_StencilComp]
+            Pass [_StencilOp]
+            ReadMask [_StencilReadMask]
+            WriteMask [_StencilWriteMask]
+        }
+
+        Pass
+        {
+            CGPROGRAM
+            #pragma target 2.5
+            #pragma vertex PlanetVert
+            #pragma fragment PlanetFrag
+            #pragma multi_compile _ ETC1_EXTERNAL_ALPHA
+            #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
+            #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
+            #include "UnitySprites.cginc"
+            #include "UnityUI.cginc"
+            #include "../../TerranBiomes/Shaders/VolcanicLavaColor.cginc"
+
+            sampler2D _GlowTex;
+            float4 _SpriteUV;
+            float4 _GlowUV;
+            float4 _ClipRect;
+            half3 _LightDirection;
+            half3 _LightTint;
+            half4 _Atmosphere;
+            half4 _LavaPalette;
+
+            struct PlanetVaryings
+            {
+                float4 vertex : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float2 local : TEXCOORD1;
+                fixed4 color : COLOR0;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            PlanetVaryings PlanetVert(appdata_t input)
+            {
+                PlanetVaryings output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.vertex = UnityObjectToClipPos(UnityFlipSprite(input.vertex, _Flip));
+                output.uv = input.texcoord;
+                output.local = input.vertex.xy;
+                output.color = input.color * _Color * _RendererColor;
+                return output;
+            }
+
+            half4 PlanetFrag(PlanetVaryings input) : SV_Target
+            {
+                half4 painted = SampleSpriteTexture(input.uv);
+                float2 discUV = (input.uv - _SpriteUV.xy) * _SpriteUV.zw;
+                half2 offset = discUV * 2.0 - 1.0;
+                half height = sqrt(saturate(1.0h - dot(offset, offset)));
+                half solarAngle = dot(half3(offset, height), _LightDirection);
+                half day = smoothstep(-0.25h, 0.83h, solarAngle);
+                half daySide = lerp(0.24h + height * 0.10h, 1.17h, day);
+                half3 daylight = lerp(half3(0.76h, 0.83h, 0.98h), _LightTint, day);
+
+                // Recolor the painted magma and add the separate glow only over its hot spots.
+                half4 glow = tex2D(_GlowTex, _GlowUV.xy + saturate(discUV) * _GlowUV.zw);
+                half emission = glow.a * glow.r * _LavaPalette.a;
+                half redness = (painted.r - max(painted.g, painted.b)) / max(painted.r, 0.04h);
+                half lava = max(smoothstep(0.24h, 0.56h, redness) * smoothstep(0.07h, 0.23h, painted.r),
+                    saturate(emission * 3.0h)) * _LavaPalette.a;
+                half3 surface = lerp(painted.rgb, ColorizeVolcanicLava(painted.rgb, _LavaPalette.rgb), lava);
+                half rim = pow(1.0h - height, 4.0h) * smoothstep(-0.19h, 0.74h, solarAngle);
+                half3 color = surface * input.color.rgb * daylight * daySide;
+                color += _Atmosphere.rgb * (rim * _Atmosphere.a) + _LavaPalette.rgb * emission * (0.39h + 0.24h * (1.0h - day));
+
+                half alpha = painted.a * input.color.a;
+                #ifdef UNITY_UI_CLIP_RECT
+                alpha *= UnityGet2DClipping(input.local, _ClipRect);
+                #endif
+                #ifdef UNITY_UI_ALPHACLIP
+                clip(alpha - 0.001h);
+                #endif
+                return half4(color * alpha, alpha);
+            }
+            ENDCG
+        }
+    }
+}

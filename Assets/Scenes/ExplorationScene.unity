@@ -12876,10 +12876,14 @@ MonoBehaviour:
   _gasPlanetMaterial: {fileID: 2100000, guid: 2790280bba02f544e9bda4199cb6a987, type: 2}
   _barrenPlanetMaterial: {fileID: 2100000, guid: bc351e2eb2deaee439910b2d0d921243,
     type: 2}
+  _volcanicSurfaceShader: {fileID: 4800000, guid: 59f25ec3b10f46f5b32cf299ee1740e4, type: 3}
+  _volcanicRockTexture: {fileID: 2800000, guid: 425269520b5283d4f98da345cb65bd21, type: 3}
   _infectedPlanetMaterial: {fileID: 2100000, guid: 09342bc1176d2d14ba73c3cbda65fb86,
     type: 2}
   _terranBiomeCatalog: {fileID: 11400000, guid: c4edf6d4ca9e89841b087a1842824947,
     type: 2}
+  _objectiveVisualProfiles:
+  - {fileID: 11400000, guid: 23e0d1328e81103439fa910ba9cbf7bf, type: 2}
 --- !u!4 &1993286813
 Transform:
   m_ObjectHideFlags: 0

@@ -9,6 +9,7 @@ namespace Combat.Domain
     public interface ICombatModel
     {
         CombatRulesAdapter Rules { get; }
+        int? StarId { get; }
 
         IReward GetReward(LootGenerator lootGenerator, PlayerSkills playerSkills, Galaxy.Star currentStar);
 

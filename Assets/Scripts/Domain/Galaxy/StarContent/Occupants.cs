@@ -104,6 +104,7 @@ namespace Galaxy.StarContent
 		    var level = StarLayout.GetStarLevel(starId, _session.Game.Seed);
 
 		    var builder = _combatModelBuilderFactory.Create();
+            builder.StarId = starId;
 		    builder.PlayerFleet = Model.Factories.Fleet.Player(_playerFleet, _database);
 		    builder.EnemyFleet = CreateFleet(starId);
             builder.Rules = _database.CombatSettings.DefaultCombatRules;

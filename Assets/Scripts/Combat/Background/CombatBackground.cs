@@ -1,5 +1,10 @@
+using System.Linq;
+using Combat.Unit.Object;
 using GameServices.Settings;
+using Game.Exploration;
+using GameContent;
 using Services.Messenger;
+using UniRx;
 using UnityEngine;
 using Zenject;
 
@@ -16,9 +21,9 @@ namespace Combat.Background
         }
 
         [Inject] GameSettings _settings;
-
         [SerializeField] private Material _material;
         [SerializeField] private Material _materialHQ;
+        [SerializeField] private PlanetSettings _planetSettings;
         [SerializeField] private ColorMatrix[] _nebulaColors;
 
         private bool _outOfTimeMode;
@@ -46,6 +51,52 @@ namespace Combat.Background
         {
             _meshRenderer = gameObject.GetComponent<MeshRenderer>();
             InitializeMaterial();
+        }
+
+        internal void ApplyPlanetAppearance(SpaceObject unit, Planet planet)
+        {
+            if (_planetSettings == null || unit.View is not MonoBehaviour view)
+                return;
+
+            // Match the diameter of the stock combat sphere at a body scale of one.
+            const float diameter = 0.96f;
+            var lighting = _planetSettings.CreateLightingMaterial();
+            float side = (planet.Seed & 1) == 0 ? 1f : -1f;
+            var (sprite, tint) = _planetSettings.LightPlanet(planet, lighting,
+                new Vector2(-side * 0.78f, 0.62f), PlanetSettings.GetStarLight(planet.StarId));
+            if (sprite == null)
+            {
+                Destroy(lighting);
+                return;
+            }
+
+            var original = view.GetComponentsInChildren<Renderer>(true).Where(renderer => renderer.enabled).ToArray();
+            var disk = new GameObject("System planet", typeof(SpriteRenderer)) { layer = view.gameObject.layer };
+            disk.transform.SetParent(view.transform, false);
+            disk.transform.localPosition = new Vector3(0f, 0f, 0.5f);
+            var artSize = sprite.bounds.size;
+            disk.transform.localScale = new Vector3(diameter / artSize.x, diameter / artSize.y, 1f);
+            var renderer = disk.GetComponent<SpriteRenderer>();
+            renderer.sprite = sprite;
+            renderer.color = tint;
+            renderer.sortingOrder = -100;
+            if (lighting != null)
+                renderer.sharedMaterial = lighting;
+            foreach (var item in original)
+                item.enabled = false;
+
+            unit.AddResource(Disposable.Create(() =>
+            {
+                if (disk != null)
+                {
+                    disk.SetActive(false);
+                    Destroy(disk);
+                }
+                foreach (var item in original)
+                    if (item != null)
+                        item.enabled = true;
+                Destroy(lighting);
+            }));
         }
 
         private void OnQualityChanged(int _)

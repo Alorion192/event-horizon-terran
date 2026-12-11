@@ -18389,6 +18389,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _material: {fileID: 2100000, guid: 9a68775ed3b37224d806917e6364804a, type: 2}
   _materialHQ: {fileID: 2100000, guid: f78d0fe1a82a56741880deda57cb7875, type: 2}
+  _planetSettings: {fileID: 11400000, guid: c885e8228af1bd14b951814d51cff959, type: 2}
   _nebulaColors:
   - R: {x: 1, y: 0.5, z: 0}
     G: {x: 1, y: 0, z: 0}
