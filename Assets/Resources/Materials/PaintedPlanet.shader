@@ -48,6 +48,7 @@ Shader "EventHorizon/Painted Planet"
             #pragma vertex PlanetVert
             #pragma fragment PlanetFrag
             #pragma multi_compile _ ETC1_EXTERNAL_ALPHA
+            #pragma multi_compile_local_fragment _ PLANET_BATTLE_DETAIL
             #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
             #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
             #include "UnitySprites.cginc"
@@ -62,6 +63,9 @@ Shader "EventHorizon/Painted Planet"
             half3 _LightTint;
             half4 _Atmosphere;
             half4 _LavaPalette;
+            #ifdef PLANET_BATTLE_DETAIL
+            float4 _MainTex_TexelSize;
+            #endif
 
             struct PlanetVaryings
             {
@@ -84,9 +88,40 @@ Shader "EventHorizon/Painted Planet"
                 return output;
             }
 
+            #ifdef PLANET_BATTLE_DETAIL
+            half3 SharpenPlanetSurface(float2 uv, half4 center)
+            {
+                float2 texelsPerPixel = fwidth(uv) * _MainTex_TexelSize.zw;
+                half magnification = 1.0h - smoothstep(0.48h, 0.98h, max(texelsPerPixel.x, texelsPerPixel.y));
+                float2 texel = _MainTex_TexelSize.xy;
+                float2 inset = texel * 1.5;
+                float2 upperUV = _SpriteUV.xy + rcp(_SpriteUV.zw) - inset;
+                if (magnification <= 0.0h || center.a < 0.88h ||
+                    any(uv < _SpriteUV.xy + inset) || any(uv > upperUV))
+                    return center.rgb;
+
+                half4 left = SampleSpriteTexture(uv - float2(texel.x, 0.0));
+                half4 right = SampleSpriteTexture(uv + float2(texel.x, 0.0));
+                half4 down = SampleSpriteTexture(uv - float2(0.0, texel.y));
+                half4 up = SampleSpriteTexture(uv + float2(0.0, texel.y));
+
+                // Preserve the silhouette and keep the result within the local colors to avoid halos.
+                half coverage = min(min(left.a, right.a), min(down.a, up.a));
+                half strength = 0.85h * magnification * smoothstep(0.88h, 1.0h, min(center.a, coverage));
+                half3 average = (left.rgb + right.rgb + down.rgb + up.rgb) * 0.25h;
+                half3 lower = min(center.rgb, min(min(left.rgb, right.rgb), min(down.rgb, up.rgb)));
+                half3 upper = max(center.rgb, max(max(left.rgb, right.rgb), max(down.rgb, up.rgb)));
+                return clamp(center.rgb + (center.rgb - average) * strength, lower, upper);
+            }
+            #endif
+
             half4 PlanetFrag(PlanetVaryings input) : SV_Target
             {
                 half4 painted = SampleSpriteTexture(input.uv);
+                half3 planetColor = painted.rgb;
+                #ifdef PLANET_BATTLE_DETAIL
+                planetColor = SharpenPlanetSurface(input.uv, painted);
+                #endif
                 float2 discUV = (input.uv - _SpriteUV.xy) * _SpriteUV.zw;
                 half2 offset = discUV * 2.0 - 1.0;
                 half height = sqrt(saturate(1.0h - dot(offset, offset)));
@@ -101,7 +136,7 @@ Shader "EventHorizon/Painted Planet"
                 half redness = (painted.r - max(painted.g, painted.b)) / max(painted.r, 0.04h);
                 half lava = max(smoothstep(0.24h, 0.56h, redness) * smoothstep(0.07h, 0.23h, painted.r),
                     saturate(emission * 3.0h)) * _LavaPalette.a;
-                half3 surface = lerp(painted.rgb, ColorizeVolcanicLava(painted.rgb, _LavaPalette.rgb), lava);
+                half3 surface = lerp(planetColor, ColorizeVolcanicLava(planetColor, _LavaPalette.rgb), lava);
                 half rim = pow(1.0h - height, 4.0h) * smoothstep(-0.19h, 0.74h, solarAngle);
                 half3 color = surface * input.color.rgb * daylight * daySide;
                 color += _Atmosphere.rgb * (rim * _Atmosphere.a) + _LavaPalette.rgb * emission * (0.39h + 0.24h * (1.0h - day));

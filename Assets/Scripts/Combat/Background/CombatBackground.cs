@@ -81,7 +81,10 @@ namespace Combat.Background
             renderer.color = tint;
             renderer.sortingOrder = -100;
             if (lighting != null)
+            {
+                lighting.EnableKeyword("PLANET_BATTLE_DETAIL");
                 renderer.sharedMaterial = lighting;
+            }
             foreach (var item in original)
                 item.enabled = false;
 

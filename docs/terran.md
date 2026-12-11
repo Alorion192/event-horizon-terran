@@ -37,3 +37,16 @@
 ## Android
 
 В Android-конфигурации Terran используется экономика ПК-версии. Флаги `ADS_DISABLED` и `IAP_DISABLED` отключают рекламу и покупки, `NO_GPGS` отключает интеграцию Google Play Games. [Настройки проекта Unity](../ProjectSettings/ProjectSettings.asset).
+
+### Сборка Android из тега
+
+В отдельной копии тега `v1.12.1-terran.11` инициализируйте [публичные подмодули](../README.md#open-the-source-in-unity). В Unity Hub установите Unity 6000.0.75f1 с Android Build Support, Android SDK, NDK и OpenJDK.
+
+Из корня проекта примените [конфигурацию, использованную для APK](builds/release-1.12.1-terran.11.patch). Она задаёт пакет `org.terranmod.eventhorizon`, код версии `112111`, ARM64 и ARMv7 и добавляет точку входа сборки.
+
+```powershell
+git apply docs/builds/release-1.12.1-terran.11.patch
+& 'C:/Program Files/Unity/Hub/Editor/6000.0.75f1/Editor/Unity.exe' -batchmode -nographics -quit -projectPath (Get-Location).Path -buildTarget Android -executeMethod TerranAndroidBuild.Build -terranApk 'apk/Event_Horizon_Terran_1.12.1-terran.11.apk'
+```
+
+Для локальной сборки Unity использует ключ подписи из локальной Android-среды.

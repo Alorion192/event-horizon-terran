@@ -1,0 +1,300 @@
+diff --git a/Assets/Editor/TerranAndroidBuild.cs b/Assets/Editor/TerranAndroidBuild.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f92897c88ecd8ec0f9b818fb67a2b1109078c211
+--- /dev/null
++++ b/Assets/Editor/TerranAndroidBuild.cs
+@@ -0,0 +1,79 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using UnityEditor;
++using UnityEditor.Build;
++using UnityEditor.Build.Reporting;
++using UnityEngine;
++
++internal static class TerranAndroidBuild
++{
++    public static void Build()
++    {
++        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
++            throw new InvalidOperationException("Unity must start with the Android build target.");
++
++#if !IAP_DISABLED || !ADS_DISABLED || !NO_GPGS || !LICENSE_OPENSOURCE
++        throw new InvalidOperationException("The Android player is missing the desktop economy flags.");
++#endif
++        CheckPurchaseUi();
++        foreach (var shaderPath in new[]
++        {
++            "Assets/TerranBiomes/Shaders/TerranProceduralBackground.shader",
++            "Assets/Resources/Materials/TerranCraterEdge.shader",
++            "Assets/Resources/Materials/TerranMeteoriteSnow.shader",
++            "Assets/Resources/Materials/AsteroidOreVeins.shader",
++            "Assets/Resources/Materials/AsteroidBeltBackdrop.shader",
++            "Assets/Resources/Materials/VolcanicGroundCrater.shader",
++            "Assets/TerranBiomes/Shaders/VolcanicMagmaCrystal.shader"
++        })
++        {
++            if (AssetDatabase.LoadAssetAtPath<Shader>(shaderPath) == null)
++                throw new InvalidOperationException("Missing Terran shader: " + shaderPath);
++        }
++
++        var scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
++        if (scenes.Length == 0 || scenes[0] != "Assets/Scenes/LoaderScene.unity" ||
++            !scenes.Contains("Assets/Scenes/ExplorationScene.unity"))
++            throw new InvalidOperationException("Exploration or its loader is missing from the player.");
++
++        var commandLine = Environment.GetCommandLineArgs();
++        int outputArgument = Array.IndexOf(commandLine, "-terranApk");
++        if (outputArgument < 0 || outputArgument + 1 == commandLine.Length)
++            throw new ArgumentException("Supply -terranApk with the output file.");
++        string output = Path.GetFullPath(commandLine[outputArgument + 1]);
++        Directory.CreateDirectory(Path.GetDirectoryName(output));
++
++        EditorUserBuildSettings.buildAppBundle = false;
++        EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
++        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
++        {
++            scenes = scenes,
++            locationPathName = output,
++            target = BuildTarget.Android,
++            options = BuildOptions.StrictMode
++        });
++        if (report.summary.result != BuildResult.Succeeded)
++            throw new InvalidOperationException("Android build failed: " + report.summary.result);
++        Debug.Log($"Terran APK verified by Unity. {report.summary.platform} / {report.summary.totalSize} bytes / {output}");
++    }
++
++    private static void CheckPurchaseUi()
++    {
++        var stars = new GameObject("Economy check");
++        try
++        {
++            var counter = stars.AddComponent<Gui.Common.StarsPanel>();
++            var initialize = counter.GetType().GetMethod("Initialize", BindingFlags.Instance | BindingFlags.NonPublic);
++            initialize.Invoke(counter, new object[] { null, null });
++            if (stars.activeSelf)
++                throw new InvalidOperationException("The premium currency panel is still enabled.");
++        }
++        finally
++        {
++            UnityEngine.Object.DestroyImmediate(stars);
++        }
++        Debug.Log("Terran economy check: premium currency UI disabled in the Android compilation.");
++    }
++}
+diff --git a/Assets/Editor/TerranAndroidBuild.cs.meta b/Assets/Editor/TerranAndroidBuild.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..eed88b19940bd92a666ea84630d0efba8f165aa3
+--- /dev/null
++++ b/Assets/Editor/TerranAndroidBuild.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 90e4e8f428d14a4439188aa5d8342e5d
+\ No newline at end of file
+diff --git a/Assets/Modules/AppConfiguration/Scripts/Generated/AppConfig.cs b/Assets/Modules/AppConfiguration/Scripts/Generated/AppConfig.cs
+index 2138e8bfbd1e79dd98043343f2714d708e74be87..743b1dcf39d4421fd5659acaf471f140b1202958 100644
+--- a/Assets/Modules/AppConfiguration/Scripts/Generated/AppConfig.cs
++++ b/Assets/Modules/AppConfiguration/Scripts/Generated/AppConfig.cs
+@@ -1,12 +1,12 @@
+-public static class AppConfig
+-{
+-    public const string bundleIdentifier = "com.ZipasGames.EventHorizon";
+-    public const string version = "1.12.1";
+-    public const int versionCode = 112100;
+-    public const int buildNumber = 1706;
+-    public const string localizationFile = "Languages";
+-    public const bool testMode = false;
+-    public const bool enableCheats = true;
+-    public const bool alternativeTitle = false;
+-}
+-
++public static class AppConfig
++{
++    public const string bundleIdentifier = "org.terranmod.eventhorizon";
++    public const string version = "1.12.1-terran.11";
++    public const int versionCode = 112111;
++    public const int buildNumber = 1719;
++    public const string localizationFile = "Languages";
++    public const bool testMode = false;
++    public const bool enableCheats = true;
++    public const bool alternativeTitle = false;
++}
++
+diff --git a/Packages/manifest.json b/Packages/manifest.json
+index c6479fd404025f8ad503f82fb0829661347438f6..a9bc2e952f14cd1e87d7223f6c4f36ee05aa7b01 100644
+--- a/Packages/manifest.json
++++ b/Packages/manifest.json
+@@ -1,14 +1,11 @@
+ {
+   "dependencies": {
+-    "com.google.external-dependency-manager": "1.2.187",
+     "com.unity.2d.sprite": "1.0.0",
+-    "com.unity.ads": "4.17.0",
+     "com.unity.ide.visualstudio": "2.0.27",
+     "com.unity.inputsystem": "1.19.0",
+     "com.unity.microsoft.gdk": "1.7.0",
+     "com.unity.microsoft.gdk.tools": "1.7.0",
+     "com.unity.multiplayer.center": "1.0.0",
+-    "com.unity.purchasing": "5.3.1",
+     "com.unity.test-framework": "1.6.0",
+     "com.unity.toolchain.win-x86_64-linux-x86_64": "2.0.11",
+     "com.unity.ugui": "2.0.0",
+@@ -44,15 +41,8 @@
+     "com.unity.modules.video": "1.0.0",
+     "com.unity.modules.vr": "1.0.0",
+     "com.unity.modules.wind": "1.0.0",
+-    "com.unity.modules.xr": "1.0.0"
++    "com.unity.modules.xr": "1.0.0",
++    "com.unity.nuget.newtonsoft-json": "3.2.1"
+   },
+-  "scopedRegistries": [
+-    {
+-      "name": "package.openupm.com",
+-      "url": "https://package.openupm.com",
+-      "scopes": [
+-        "com.google"
+-      ]
+-    }
+-  ]
++  "scopedRegistries": []
+ }
+diff --git a/Packages/packages-lock.json b/Packages/packages-lock.json
+index 3f0e5062ce8105483580fef0d3d5d2f67ecabf5d..4b4b2d125241d9e6cd1ada371ceb25bdf4bfb785 100644
+--- a/Packages/packages-lock.json
++++ b/Packages/packages-lock.json
+@@ -1,28 +1,11 @@
+ {
+   "dependencies": {
+-    "com.google.external-dependency-manager": {
+-      "version": "1.2.187",
+-      "depth": 0,
+-      "source": "registry",
+-      "dependencies": {},
+-      "url": "https://package.openupm.com"
+-    },
+     "com.unity.2d.sprite": {
+       "version": "1.0.0",
+       "depth": 0,
+       "source": "builtin",
+       "dependencies": {}
+     },
+-    "com.unity.ads": {
+-      "version": "4.17.0",
+-      "depth": 0,
+-      "source": "registry",
+-      "dependencies": {
+-        "com.unity.ugui": "1.0.0",
+-        "com.unity.modules.androidjni": "1.0.0"
+-      },
+-      "url": "https://packages.unity.com"
+-    },
+     "com.unity.ext.nunit": {
+       "version": "2.0.5",
+       "depth": 1,
+@@ -82,33 +65,9 @@
+     },
+     "com.unity.nuget.newtonsoft-json": {
+       "version": "3.2.1",
+-      "depth": 2,
+-      "source": "registry",
+-      "dependencies": {},
+-      "url": "https://packages.unity.com"
+-    },
+-    "com.unity.purchasing": {
+-      "version": "5.3.1",
+       "depth": 0,
+       "source": "registry",
+-      "dependencies": {
+-        "com.unity.ugui": "1.0.0",
+-        "com.unity.services.core": "1.14.0",
+-        "com.unity.modules.androidjni": "1.0.0",
+-        "com.unity.modules.jsonserialize": "1.0.0",
+-        "com.unity.modules.unitywebrequest": "1.0.0"
+-      },
+-      "url": "https://packages.unity.com"
+-    },
+-    "com.unity.services.core": {
+-      "version": "1.16.0",
+-      "depth": 1,
+-      "source": "registry",
+-      "dependencies": {
+-        "com.unity.modules.androidjni": "1.0.0",
+-        "com.unity.nuget.newtonsoft-json": "3.2.1",
+-        "com.unity.modules.unitywebrequest": "1.0.0"
+-      },
++      "dependencies": {},
+       "url": "https://packages.unity.com"
+     },
+     "com.unity.sysroot": {
+diff --git a/ProjectSettings/ProjectSettings.asset b/ProjectSettings/ProjectSettings.asset
+index acb0b212aa6d1c5db6aae17dac4f9a962757024d..af757c24ffdd07a39a406676f223af56650d7190 100644
+--- a/ProjectSettings/ProjectSettings.asset
++++ b/ProjectSettings/ProjectSettings.asset
+@@ -13,7 +13,7 @@ PlayerSettings:
+   useOnDemandResources: 0
+   accelerometerFrequency: 60
+   companyName: ZipasGames
+-  productName: Event Horizon
++  productName: Event Horizon Terran
+   defaultCursor: {fileID: 0}
+   cursorHotspot: {x: 0, y: 0}
+   m_SplashScreenBackgroundColor: {r: 0, g: 0, b: 0, a: 1}
+@@ -139,7 +139,7 @@ PlayerSettings:
+   loadStoreDebugModeEnabled: 0
+   visionOSBundleVersion: 1.0
+   tvOSBundleVersion: 1.0
+-  bundleVersion: 1.12.1
++  bundleVersion: 1.12.1-terran.11
+   preloadedAssets:
+   - {fileID: 11400000, guid: 07d6f9791b7f5664293fa0c9ffc66f36, type: 2}
+   metroInputSource: 0
+@@ -162,7 +162,7 @@ PlayerSettings:
+   androidSupportedAspectRatio: 1
+   androidMaxAspectRatio: 2.1
+   applicationIdentifier:
+-    Android: com.ZipasGames.EventHorizon
++    Android: org.terranmod.eventhorizon
+     Standalone: unity.ZipasGames.Event Horizon
+     Tizen: com.ZipasGames.EventHorizon
+     iPhone: com.ZipasGames.EventHorizon
+@@ -173,9 +173,9 @@ PlayerSettings:
+     iPhone: 32
+     tvOS: 0
+   overrideDefaultApplicationIdentifier: 1
+-  AndroidBundleVersionCode: 112100
+-  AndroidMinSdkVersion: 22
+-  AndroidTargetSdkVersion: 33
++  AndroidBundleVersionCode: 112111
++  AndroidMinSdkVersion: 23
++  AndroidTargetSdkVersion: 35
+   AndroidPreferredInstallLocation: 0
+   aotOptions: 
+   stripEngineCode: 1
+@@ -256,13 +256,13 @@ PlayerSettings:
+   clonedFromGUID: 00000000000000000000000000000000
+   templatePackageId: 
+   templateDefaultScene: 
+-  useCustomMainManifest: 1
++  useCustomMainManifest: 0
+   useCustomLauncherManifest: 0
+-  useCustomMainGradleTemplate: 1
++  useCustomMainGradleTemplate: 0
+   useCustomLauncherGradleManifest: 0
+   useCustomBaseGradleTemplate: 0
+-  useCustomGradlePropertiesTemplate: 1
+-  useCustomGradleSettingsTemplate: 1
++  useCustomGradlePropertiesTemplate: 0
++  useCustomGradleSettingsTemplate: 0
+   useCustomProguardFile: 0
+   AndroidTargetArchitectures: 3
+   AndroidTargetDevices: 0
+@@ -277,7 +277,7 @@ PlayerSettings:
+   AndroidEnableTango: 0
+   androidEnableBanner: 1
+   androidUseLowAccuracyLocation: 0
+-  androidUseCustomKeystore: 1
++  androidUseCustomKeystore: 0
+   m_AndroidBanners:
+   - width: 320
+     height: 180
