@@ -2,12 +2,18 @@
 
 ## Event Horizon Terran
 
-Terran is a community fork of [Event Horizon](https://github.com/PavelZinchenko/event-horizon-main)
-focused on planetary exploration. It adds seeded terrain and palettes for Earth-like planets, explorable
-asteroid belts, three volcanic surfaces, and mineral deposits adapted to their surroundings. Battle
-backgrounds can show a planet from the current system.
+Terran is a community fork of [Event Horizon](https://github.com/PavelZinchenko/event-horizon-main) focused on exploration.
 
-On Android, this branch uses the desktop economy with advertising and in-app purchases disabled.
+### What changed
+
+- **Earth-like planets** have continental, island and winter landscapes. The planet seed sets the layout and the colors of the terrain, vegetation and water.
+- **Volcanic planets** feature lava rifts, oceans or cooling crust. Lava oceans have seed-based colors, drifting hot patches, bubbling lava and a narrow fringe of cooled rock along the shore.
+- **Asteroid belts** can be explored for ore-bearing rocks, containers and wrecks. Distant ice and layers of dust give the fields depth.
+- **Exploration sites** fit into the terrain. Targets that land in water or magma move to nearby dry ground and keep their original loot.
+- **Battle scenery** can show a planet from the star system where the fight takes place.
+- **Android** uses the desktop economy with advertising and in-app purchases disabled.
+
+[Описание изменений и путеводитель по коду](docs/terran.md)
 
 ### Open the source in Unity
 
