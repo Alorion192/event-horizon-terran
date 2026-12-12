@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
     <string name="PlanetTypeBarrenVolcanic">Volcanic</string>
+    <string name="PlanetTypeSulfur">Sulfur</string>
+    <string name="SulfurSampling">Collecting samples</string>
+    <string name="SulfurSamplingPaused">Waiting for steam to clear</string>
+    <string name="SulfurRelayScan">Restoring signal</string>
+    <string name="SulfurLaboratoryScan">Reading the archive</string>
+    <string name="SulfurLaboratoryLocated">Signal restored. The research vault is marked on your radar.</string>
+    <string name="SulfurShieldCapacitor">Sulfur shield capacitor</string>
+    <string name="VolcanicBeaconScan">Restoring the distress beacon</string>
+    <string name="GeothermalStationScan">Reading station records</string>
+    <string name="GeothermalStationLocated">Beacon restored. The geothermal station is marked on your radar.</string>
+    <string name="GeothermalRepairModule">Geothermal repair module</string>
+    <string name="GeothermalRepairModuleDescription">Passively repairs the hull after a brief pause without hull damage. Recovered from geothermal stations.</string>
 </resources>

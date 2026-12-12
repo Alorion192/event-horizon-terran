@@ -1,0 +1,10 @@
+{
+  "ItemType": 10,
+  "Id": 62054,
+  "ItemId": 62054,
+  "Price": 22,
+  "Hidden": true,
+  "Special": true,
+  "DoesnPreventUnlocking": true,
+  "Dependencies": []
+}

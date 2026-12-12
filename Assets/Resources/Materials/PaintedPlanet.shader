@@ -11,10 +11,12 @@ Shader "EventHorizon/Painted Planet"
         [NoScaleOffset] _GlowTex ("Lava glow mask", 2D) = "black" {}
         [HideInInspector] _SpriteUV ("Planet UV origin and inverse size", Vector) = (0, 0, 1, 1)
         [HideInInspector] _GlowUV ("Glow UV origin and size", Vector) = (0, 0, 1, 1)
+        [HideInInspector] _BattleDiscRadius ("Battle disc radius", Float) = 0
         _LightDirection ("Direction to star", Vector) = (-0.68, 0.45, 0.58, 0)
         _LightTint ("Star light", Color) = (1, 0.96, 0.90, 1)
         _Atmosphere ("Atmospheric rim", Color) = (0.44, 0.61, 0.82, 0.19)
         _LavaPalette ("Lava color", Color) = (0.95, 0.46, 0.22, 0)
+        [HideInInspector] _LavaOcean ("Lava ocean", Float) = 0
 
         [HideInInspector] _StencilComp ("Stencil comparison", Float) = 8
         [HideInInspector] _Stencil ("Stencil ID", Float) = 0
@@ -63,8 +65,10 @@ Shader "EventHorizon/Painted Planet"
             half3 _LightTint;
             half4 _Atmosphere;
             half4 _LavaPalette;
+            half _LavaOcean;
             #ifdef PLANET_BATTLE_DETAIL
             float4 _MainTex_TexelSize;
+            float _BattleDiscRadius;
             #endif
 
             struct PlanetVaryings
@@ -89,6 +93,21 @@ Shader "EventHorizon/Painted Planet"
             }
 
             #ifdef PLANET_BATTLE_DETAIL
+            half SmoothBattleDisc(float2 discOffset, inout float2 paintUV)
+            {
+                if (_BattleDiscRadius <= 0.0)
+                    return 1.0h;
+
+                float radius = length(discOffset);
+                float edgeWidth = max(fwidth(radius), 0.00001);
+                float2 texels = _MainTex_TexelSize.xy * _SpriteUV.zw * 2.0;
+                float insideRadius = max(0.0, _BattleDiscRadius - 1.5 * max(texels.x, texels.y));
+                // Sample the painted color just inside the original alpha fringe.
+                float paintScale = saturate(insideRadius / max(radius, 0.00001));
+                paintUV += (paintScale - 1.0) * discOffset * (0.5 / _SpriteUV.zw);
+                return saturate(0.5 + (_BattleDiscRadius - radius) / edgeWidth);
+            }
+
             half3 SharpenPlanetSurface(float2 uv, half4 center)
             {
                 float2 texelsPerPixel = fwidth(uv) * _MainTex_TexelSize.zw;
@@ -107,7 +126,7 @@ Shader "EventHorizon/Painted Planet"
 
                 // Preserve the silhouette and keep the result within the local colors to avoid halos.
                 half coverage = min(min(left.a, right.a), min(down.a, up.a));
-                half strength = 0.85h * magnification * smoothstep(0.88h, 1.0h, min(center.a, coverage));
+                half strength = magnification * smoothstep(0.88h, 1.0h, min(center.a, coverage));
                 half3 average = (left.rgb + right.rgb + down.rgb + up.rgb) * 0.25h;
                 half3 lower = min(center.rgb, min(min(left.rgb, right.rgb), min(down.rgb, up.rgb)));
                 half3 upper = max(center.rgb, max(max(left.rgb, right.rgb), max(down.rgb, up.rgb)));
@@ -117,13 +136,19 @@ Shader "EventHorizon/Painted Planet"
 
             half4 PlanetFrag(PlanetVaryings input) : SV_Target
             {
-                half4 painted = SampleSpriteTexture(input.uv);
+                float2 discUV = (input.uv - _SpriteUV.xy) * _SpriteUV.zw;
+                float2 discOffset = discUV * 2.0 - 1.0;
+                float2 paintUV = input.uv;
+                half coverage = 1.0h;
+                #ifdef PLANET_BATTLE_DETAIL
+                coverage = SmoothBattleDisc(discOffset, paintUV);
+                #endif
+                half4 painted = SampleSpriteTexture(paintUV);
                 half3 planetColor = painted.rgb;
                 #ifdef PLANET_BATTLE_DETAIL
-                planetColor = SharpenPlanetSurface(input.uv, painted);
+                planetColor = SharpenPlanetSurface(paintUV, painted);
                 #endif
-                float2 discUV = (input.uv - _SpriteUV.xy) * _SpriteUV.zw;
-                half2 offset = discUV * 2.0 - 1.0;
+                half2 offset = discOffset;
                 half height = sqrt(saturate(1.0h - dot(offset, offset)));
                 half solarAngle = dot(half3(offset, height), _LightDirection);
                 half day = smoothstep(-0.25h, 0.83h, solarAngle);
@@ -131,17 +156,36 @@ Shader "EventHorizon/Painted Planet"
                 half3 daylight = lerp(half3(0.76h, 0.83h, 0.98h), _LightTint, day);
 
                 // Recolor the painted magma and add the separate glow only over its hot spots.
-                half4 glow = tex2D(_GlowTex, _GlowUV.xy + saturate(discUV) * _GlowUV.zw);
+                float2 glowPosition = saturate((paintUV - _SpriteUV.xy) * _SpriteUV.zw);
+                half4 glow = tex2D(_GlowTex, _GlowUV.xy + glowPosition * _GlowUV.zw);
                 half emission = glow.a * glow.r * _LavaPalette.a;
                 half redness = (painted.r - max(painted.g, painted.b)) / max(painted.r, 0.04h);
-                half lava = max(smoothstep(0.24h, 0.56h, redness) * smoothstep(0.07h, 0.23h, painted.r),
-                    saturate(emission * 3.0h)) * _LavaPalette.a;
-                half3 surface = lerp(planetColor, ColorizeVolcanicLava(planetColor, _LavaPalette.rgb), lava);
                 half rim = pow(1.0h - height, 4.0h) * smoothstep(-0.19h, 0.74h, solarAngle);
-                half3 color = surface * input.color.rgb * daylight * daySide;
-                color += _Atmosphere.rgb * (rim * _Atmosphere.a) + _LavaPalette.rgb * emission * (0.39h + 0.24h * (1.0h - day));
+                half3 rimGlow = _Atmosphere.rgb * (rim * _Atmosphere.a);
+                half3 color;
+                if (_LavaOcean > 0.5h)
+                {
+                    // The painted shoreline and glow mask anchor the moving heat to the ocean.
+                    half ocean = max(smoothstep(0.29h, 0.62h, redness) * smoothstep(0.18h, 0.34h, painted.r),
+                        saturate(emission * 5.0h));
+                    half current = OceanHeatField(glowPosition * 1.37 + frac(_Time.y * float2(0.011, -0.008)));
+                    half heat = saturate(0.04h + planetColor.r * 0.82h +
+                        (current - 0.48h) * 0.24h + emission * 0.53h);
+                    half hot = smoothstep(0.45h, 0.90h, heat);
+                    half glowLight = lerp(0.51h, 0.97h, day) * lerp(0.69h, 1.0h, height) + 0.21h * hot * (1.0h - day);
+                    half3 litRock = planetColor * input.color.rgb * daylight * daySide;
+                    color = lerp(litRock, ColorizeLavaOcean(heat, _LavaPalette.rgb) * glowLight, ocean) + rimGlow;
+                }
+                else
+                {
+                    half lava = max(smoothstep(0.24h, 0.56h, redness) * smoothstep(0.07h, 0.23h, painted.r),
+                        saturate(emission * 3.0h)) * _LavaPalette.a;
+                    half3 surface = lerp(planetColor, ColorizeVolcanicLava(planetColor, _LavaPalette.rgb), lava);
+                    color = surface * input.color.rgb * daylight * daySide;
+                    color += rimGlow + _LavaPalette.rgb * emission * (0.39h + 0.24h * (1.0h - day));
+                }
 
-                half alpha = painted.a * input.color.a;
+                half alpha = painted.a * coverage * input.color.a;
                 #ifdef UNITY_UI_CLIP_RECT
                 alpha *= UnityGet2DClipping(input.local, _ClipRect);
                 #endif

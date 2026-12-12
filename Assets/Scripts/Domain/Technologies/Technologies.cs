@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DataModel.Technology;
 using Economy.ItemType;
+using Game.Exploration;
 using GameDatabase;
 using GameDatabase.DataModel;
 using GameDatabase.Model;
@@ -115,8 +116,11 @@ namespace GameServices.Database
 
         public static IEnumerable<ITechnology> ForWorkshop(this IEnumerable<ITechnology> technologies, Faction faction)
         {
-            return technologies.Where(item => item.Faction == faction || item.Faction == Faction.Empty);
+            return technologies.Where(item => item.CanCraft() && (item.Faction == faction || item.Faction == Faction.Empty));
         }
+
+        internal static bool CanCraft(this ITechnology technology) =>
+            technology.Data.Id.Value is not (SulfurSurvey.RecoveredTechnologyId or VolcanicSurvey.RepairTechnologyId);
 
         public static IEnumerable<ITechnology> Free(this IEnumerable<ITechnology> technologies)
         {

@@ -70,6 +70,17 @@ namespace Combat.Background
                 return;
             }
 
+            Sprite battleSprite = null;
+            if (lighting != null && !sprite.packed && sprite.associatedAlphaSplitTexture == null &&
+                planet.Type is (PlanetType.Barren or PlanetType.Terran or PlanetType.Gas or PlanetType.Sulfur))
+            {
+                // Give the shader a full quad so the source sprite mesh cannot clip the smooth limb.
+                var rect = sprite.rect;
+                var pivot = new Vector2(sprite.pivot.x / rect.width, sprite.pivot.y / rect.height);
+                battleSprite = Sprite.Create(sprite.texture, rect, pivot, sprite.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+                lighting.SetFloat("_BattleDiscRadius", 0.994f);
+            }
+
             var original = view.GetComponentsInChildren<Renderer>(true).Where(renderer => renderer.enabled).ToArray();
             var disk = new GameObject("System planet", typeof(SpriteRenderer)) { layer = view.gameObject.layer };
             disk.transform.SetParent(view.transform, false);
@@ -77,7 +88,7 @@ namespace Combat.Background
             var artSize = sprite.bounds.size;
             disk.transform.localScale = new Vector3(diameter / artSize.x, diameter / artSize.y, 1f);
             var renderer = disk.GetComponent<SpriteRenderer>();
-            renderer.sprite = sprite;
+            renderer.sprite = battleSprite != null ? battleSprite : sprite;
             renderer.color = tint;
             renderer.sortingOrder = -100;
             if (lighting != null)
@@ -98,6 +109,7 @@ namespace Combat.Background
                 foreach (var item in original)
                     if (item != null)
                         item.enabled = true;
+                Destroy(battleSprite);
                 Destroy(lighting);
             }));
         }

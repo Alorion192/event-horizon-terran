@@ -22,6 +22,14 @@
 
 `VolcanicSurfaceStyle` задаёт подтип и палитру. `VolcanicSurfaceTextureBuilder` строит поверхность и маску магмы для размещения целей. Движение расплава вычисляет шейдер поверхности, профили целей связывают типы ресурсов с базальтовыми моделями. [Выбор вулканической планеты](../Assets/Scripts/Domain/Exploration/Planet.cs), [подтипы и оттенки](../Assets/TerranBiomes/Procedural/VolcanicBiome.cs), [генератор поверхности](../Assets/TerranBiomes/Procedural/VolcanicSurfaceTextureBuilder.cs), [лава и переливы](../Assets/TerranBiomes/Shaders/BarrenVolcanicSurface.shader), [кристаллы](../Assets/TerranBiomes/Shaders/VolcanicMagmaCrystal.shader).
 
+## Серные планеты и скрытые технологии
+
+Серные планеты образуют отдельный тип. На поверхности встречаются фумаролы, разные кратеры и серные образования, станции и обломки кораблей. Густые облака над разломами наносят коррозионный урон во время пролёта. Их размещение выбирается по сиду и учитывает старт, действующие цели, уже обследованные площадки и скрытые объекты.
+
+На части серных планет заброшенный ретранслятор открывает скрытый научный отсек. В вулканическом варианте маяк открывает геотермальную станцию. Серный экранирующий конденсатор и геотермальный ремонтный модуль добываются при исследовании. При наличии свободных ячеек можно установить несколько экземпляров.
+
+[Генерация серной и вулканической поверхности](../Assets/TerranBiomes/Procedural/VolcanicSurfaceTextureBuilder.cs), [коррозионные облака](../Assets/Scripts/Combat/Manager/ExplorationSceneManager.cs), [шейдер облаков](../Assets/Resources/Materials/SulfurCloud.shader), [серные исследования](../Assets/Scripts/Domain/Exploration/SulfurSurvey.cs), [вулканические исследования](../Assets/Scripts/Domain/Exploration/VolcanicSurvey.cs).
+
 ## Астероидные пояса
 
 Из системы можно вылететь в пояс, где встречаются рудные астероиды, контейнеры и обломки кораблей. Руду выделяют прожилки. Дальние глыбы льда и слои пыли с просветами дают глубину и помогают отличить декорации от ближайших препятствий.
@@ -40,13 +48,13 @@
 
 ### Сборка Android из тега
 
-В отдельной копии тега `v1.12.1-terran.11` инициализируйте [публичные подмодули](../README.md#open-the-source-in-unity). В Unity Hub установите Unity 6000.0.75f1 с Android Build Support, Android SDK, NDK и OpenJDK.
+В отдельной копии тега `v1.12.1-terran.12` инициализируйте [публичные подмодули](../README.md#open-the-source-in-unity). В Unity Hub установите Unity 6000.0.75f1 с Android Build Support, Android SDK, NDK и OpenJDK.
 
-Из корня проекта примените [конфигурацию, использованную для APK](builds/release-1.12.1-terran.11.patch). Она задаёт пакет `org.terranmod.eventhorizon`, код версии `112111`, ARM64 и ARMv7 и добавляет точку входа сборки.
+Из корня проекта примените [конфигурацию, использованную для APK](builds/release-1.12.1-terran.12.patch). Она задаёт пакет `org.terranmod.eventhorizon`, код версии `112112`, ARM64 и ARMv7 и добавляет точку входа сборки.
 
 ```powershell
-git apply docs/builds/release-1.12.1-terran.11.patch
-& 'C:/Program Files/Unity/Hub/Editor/6000.0.75f1/Editor/Unity.exe' -batchmode -nographics -quit -projectPath (Get-Location).Path -buildTarget Android -executeMethod TerranAndroidBuild.Build -terranApk 'apk/Event_Horizon_Terran_1.12.1-terran.11.apk'
+git apply docs/builds/release-1.12.1-terran.12.patch
+& 'C:/Program Files/Unity/Hub/Editor/6000.0.75f1/Editor/Unity.exe' -batchmode -nographics -quit -projectPath (Get-Location).Path -buildTarget Android -executeMethod TerranAndroidBuild.Build -terranApk 'apk/Event_Horizon_Terran_1.12.1-terran.12.apk'
 ```
 
 Для локальной сборки Unity использует ключ подписи из локальной Android-среды.

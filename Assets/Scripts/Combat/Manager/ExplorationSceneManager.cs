@@ -19,6 +19,7 @@ using Services.Messenger;
 using GameDatabase;
 using GameServices.Player;
 using Services.Gui;
+using Services.Localization;
 using Services.Resources;
 using TerranBiomes.Procedural;
 using UniRx;
@@ -56,6 +57,7 @@ namespace Combat.Manager
         [Inject] private readonly SpaceObjectFactory _spaceObjectFactory;
         [Inject] private readonly EffectFactory _effectFactory;
         [Inject] private readonly IGuiManager _guiManager;
+        [Inject] private readonly ILocalization _localization;
         [Inject] private readonly PlayerFleet _playerFleet;
         [Inject] private readonly PlayerSkills _playerSkills;
         [Inject] private readonly ExplorationData _exploration;
@@ -94,8 +96,28 @@ namespace Combat.Manager
         {
             Debug.Log("OnPlayerDocked - " + stationId);
 
-            if (!_objectives.ContainsKey(stationId)) return;
-            _guiManager.OpenWindow(Gui.Exploration.WindowNames.ScanningPanel, code => { if (code == WindowExitCode.Ok) OnScanCompleted(stationId); });
+            var window = Gui.Exploration.WindowNames.ScanningPanel;
+            if (!_objectives.ContainsKey(stationId) || _guiManager.FindWindow(window)?.IsVisible == true)
+                return;
+
+            var objective = _exploration.Objectives[stationId];
+            string label = objective.Type switch
+            {
+                ObjectiveType.SulfurFumaroles => "$SulfurSampling",
+                ObjectiveType.SulfurRelay => "$SulfurRelayScan",
+                ObjectiveType.SulfurLaboratory => "$SulfurLaboratoryScan",
+                ObjectiveType.VolcanicBeacon => "$VolcanicBeaconScan",
+                ObjectiveType.GeothermalStation => "$GeothermalStationScan",
+                _ => "$ExtractionLabel"
+            };
+            Func<bool> blocked = objective.Type == ObjectiveType.SulfurFumaroles
+                ? () => SulfurSurvey.IsErupting(objective.Seed, Time.time)
+                : null;
+            _guiManager.OpenWindow(window, new WindowArgs(stationId, label, blocked), code =>
+            {
+                if (code == WindowExitCode.Ok)
+                    OnScanCompleted(stationId);
+            });
         }
 
         private void OnObjectiveDestroyed(int id)
@@ -121,12 +143,36 @@ namespace Combat.Manager
             _exploration.Complete(stationId);
 
             var objective = _exploration.Objectives[stationId];
-            var loot = _exploration.GetLoot(objective).ToList();
-            loot.Consume();
-            _guiManager.OpenWindow(Gui.Exploration.WindowNames.LootPanel, new WindowArgs(loot));
+            string discoveryMessage = objective.Type switch
+            {
+                ObjectiveType.SulfurRelay => "$SulfurLaboratoryLocated",
+                ObjectiveType.VolcanicBeacon => "$GeothermalStationLocated",
+                _ => null
+            };
+            if (discoveryMessage != null)
+                RevealHiddenObjective(discoveryMessage);
+            else
+            {
+                var loot = _exploration.GetLoot(objective).ToList();
+                loot.Consume();
+                _guiManager.OpenWindow(Gui.Exploration.WindowNames.LootPanel, new WindowArgs(loot));
+            }
 
             if (_objectives.Count == 0)
                 DelayedExit();
+        }
+
+        private void RevealHiddenObjective(string messageKey)
+        {
+            var plan = _hiddenObjective;
+            if (plan == null)
+                return;
+
+            _hiddenObjective = null;
+            var volcanicGround = _planetBackground?.CreateVolcanicGroundProperties();
+            RegisterObjective(plan.Objective.Id, SpawnObjective(plan, null, volcanicGround));
+            _guiManager.OpenWindow(Gui.Notifications.WindowNames.MessageWindow,
+                new WindowArgs(_localization.GetString(messageKey)));
         }
 
         public void Tick()
@@ -168,6 +214,8 @@ namespace Combat.Manager
         {
             UnityEngine.Object.Destroy(_smallVolcanicCraterMaterial);
             UnityEngine.Object.Destroy(_largeVolcanicCraterMaterial);
+            UnityEngine.Object.Destroy(_sulfurCloudMaterial);
+            UnityEngine.Object.Destroy(_sulfurCloudSprite);
         }
 
         private void CreatePlayerShip()
@@ -200,6 +248,9 @@ namespace Combat.Manager
                 CreateAsteroidBelt(_exploration.Seed + 3, plans);
             else
                 CreateEnvironment(_exploration.Seed + 3);
+
+            if (_exploration.IsSulfurPlanet)
+                CreateSulfurClouds(unchecked(_exploration.Seed + 74099), plans);
 
             if (groundSites != null && _planetBackground.SetGroundSites(groundSites, mineralSites))
             {
@@ -247,6 +298,11 @@ namespace Combat.Manager
                 // Completed objectives keep their reservations so the other sites stay where they were.
                 if (_exploration.IsCompleted(plan.Objective))
                     continue;
+                if (_exploration.IsHidden(plan.Objective))
+                {
+                    _hiddenObjective = plan;
+                    continue;
+                }
 
                 var unit = SpawnObjective(plan, groundSites, volcanicGround);
                 var type = plan.Objective.Type;
@@ -270,12 +326,17 @@ namespace Combat.Manager
                         shadowOffsetScale: shadowOffsetScale, shadowFeatherScale: meteorite ? 1.28f : 1f));
                 }
 
-                _radarPanel.AddBeacon(unit);
-                _sceneObjects.Add(unit);
-                _objectives.Add(plan.Objective.Id, unit);
+                RegisterObjective(plan.Objective.Id, unit);
             }
 
             return plans;
+        }
+
+        private void RegisterObjective(int id, IUnit unit)
+        {
+            _radarPanel.AddBeacon(unit);
+            _sceneObjects.Add(unit);
+            _objectives.Add(id, unit);
         }
 
         private static void HideGroundedMineralRenderers(IUnit unit)
@@ -300,9 +361,16 @@ namespace Combat.Manager
             Assert.IsTrue(objectives.Count < mapSize * mapSize);
 
             var random = new System.Random(seed);
-            var cells = EnumerableExtension.RandomUniqueNumbers(1, mapSize * mapSize, objectives.Count, random).ToArray();
-            var plans = new List<ObjectivePlan>(cells.Length);
-            for (int i = 0; i < cells.Length; i++)
+            int geologySites = _exploration.SulfurGeologySites;
+            int surveySites = _exploration.SurveySites;
+            int originalCount = objectives.Count - geologySites - surveySites;
+            var cells = EnumerableExtension.RandomUniqueNumbers(1, mapSize * mapSize, originalCount, random).ToList();
+            if (geologySites > 0)
+                AddObjectiveCells(cells, mapSize * mapSize, geologySites, unchecked(seed + 27493));
+            if (surveySites > 0)
+                AddObjectiveCells(cells, mapSize * mapSize, surveySites, unchecked(seed + 49873));
+            var plans = new List<ObjectivePlan>(objectives.Count);
+            for (int i = 0; i < cells.Count; i++)
             {
                 float y = ((cells[i] / mapSize) / (float)mapSize) * area.y + 0.25f * random.NextFloatSigned() * area.y / mapSize;
                 float x = ((cells[i] % mapSize) / (float)mapSize) * area.x + 0.25f * random.NextFloatSigned() * area.x / mapSize;
@@ -324,8 +392,57 @@ namespace Combat.Manager
                         plan.Sprite = _resourceLocator.GetSprite(ship.ModelImage);
                         plan.Size = 5f + ship.ModelScale;
                         plan.AngularVelocity = _exploration.HasSolidGround ? 0f : random.NextFloatSigned() * 0.1f;
-                        plan.HalfSize = (plan.Sprite != null ? (Vector2)plan.Sprite.bounds.extents : new Vector2(0.55f, 0.38f)) * plan.Size;
+                        var wreckExtents = plan.Sprite != null ? (Vector2)plan.Sprite.bounds.extents : new Vector2(0.55f, 0.38f);
+                        plan.HalfSize = wreckExtents * plan.Size;
+                        if (geologySites > 0)
+                        {
+                            // Fit the stock hull and docking radius within the saved layout's original footprint.
+                            float siteSize = 7f + random.NextFloat() * 2f;
+                            plan.HalfSize = Vector2.one * (0.50f * siteSize);
+                            float maxVisualScale = plan.HalfSize.magnitude / Mathf.Max(0.01f, wreckExtents.magnitude);
+                            plan.Size = Mathf.Min(Mathf.Min(plan.Size, siteSize), maxVisualScale);
+                        }
                         plan.SoilStrength = 0.82f;
+                        break;
+                    case ObjectiveType.SulfurStation:
+                        plan.Sprite = Resources.Load<Sprite>("Textures/Exploration/sulfur_station");
+                        if (plan.Sprite == null)
+                            plan.Sprite = _resourceLocator.GetSprite(_exploration.GetShipWreck(plan.Objective.Seed).ModelImage);
+                        plan.Size = 10f + random.NextFloat() * 2f;
+                        plan.HalfSize = (plan.Sprite != null ? (Vector2)plan.Sprite.bounds.extents : new Vector2(0.55f, 0.38f)) * plan.Size;
+                        break;
+                    case ObjectiveType.SulfurFormation:
+                        plan.Sprite = Resources.Load<Sprite>(_exploration.GetSulfurGeologyVariant(plan.Objective) switch
+                        {
+                            1 => "Textures/Exploration/sulfur_druse",
+                            2 => "Textures/Exploration/sulfur_terraces",
+                            _ => "Textures/Exploration/sulfur_formation"
+                        });
+                        plan.Size = 8f + random.NextFloat() * 3f;
+                        plan.HalfSize = Vector2.one * (0.54f * plan.Size);
+                        break;
+                    case ObjectiveType.SulfurCrater:
+                        plan.Size = 11f + random.NextFloat() * 3f;
+                        plan.HalfSize = Vector2.one * (0.50f * plan.Size);
+                        break;
+                    case ObjectiveType.SulfurFumaroles:
+                        plan.Sprite = Resources.Load<Sprite>("Textures/Exploration/sulfur_fumarole");
+                        plan.Size = 13f + random.NextFloat() * 2f;
+                        plan.HalfSize = Vector2.one * (0.59f * plan.Size);
+                        break;
+                    case ObjectiveType.SulfurRelay:
+                    case ObjectiveType.VolcanicBeacon:
+                        plan.Sprite = Resources.Load<Sprite>(plan.Objective.Type == ObjectiveType.SulfurRelay
+                            ? "Textures/Exploration/sulfur_relay" : "Textures/Exploration/volcanic_beacon");
+                        plan.Size = 9f + random.NextFloat() * 2f;
+                        plan.HalfSize = Vector2.one * (0.54f * plan.Size);
+                        break;
+                    case ObjectiveType.SulfurLaboratory:
+                    case ObjectiveType.GeothermalStation:
+                        plan.Sprite = Resources.Load<Sprite>(plan.Objective.Type == ObjectiveType.SulfurLaboratory
+                            ? "Textures/Exploration/sulfur_laboratory" : "Textures/Exploration/geothermal_station");
+                        plan.Size = 12f + random.NextFloat() * 2.5f;
+                        plan.HalfSize = Vector2.one * (0.57f * plan.Size);
                         break;
                     case ObjectiveType.Minerals:
                     case ObjectiveType.MineralsRare:
@@ -352,23 +469,41 @@ namespace Combat.Manager
             return plans;
         }
 
-        private static bool PlaceObjectives(List<ObjectivePlan> plans, TerranObjectivePlacement placement, bool reserveDrySitesFirst)
+        private static void AddObjectiveCells(List<int> cells, int cellCount, int count, int seed)
         {
+            // Each generation of survey sites uses a separate draw after reserving the earlier sites.
+            var free = Enumerable.Range(1, cellCount).Except(cells).ToArray();
+            cells.AddRange(EnumerableExtension.RandomUniqueNumbers(0, free.Length - 1, count, new System.Random(seed))
+                .Select(index => free[index]));
+        }
+
+        private bool PlaceObjectives(List<ObjectivePlan> plans, TerranObjectivePlacement placement, bool reserveDrySitesFirst)
+        {
+            int originalCount = plans.Count - _exploration.SulfurGeologySites - _exploration.SurveySites;
+            var pending = originalCount == plans.Count ? plans : plans.GetRange(0, originalCount);
             if (reserveDrySitesFirst)
             {
                 var toRelocate = new List<ObjectivePlan>();
-                foreach (var plan in plans)
+                foreach (var plan in pending)
                 {
                     plan.Position = plan.InitialPosition;
                     if (!placement.TryReserveAt(plan.Position, plan.ClearanceRadius))
                         toRelocate.Add(plan);
                 }
-                plans = toRelocate;
+                pending = toRelocate;
             }
 
-            foreach (var plan in plans)
+            foreach (var plan in pending)
                 if (!placement.TryReserve(plan.InitialPosition, plan.ClearanceRadius, out plan.Position))
                     return false;
+
+            // Existing sites have first claim on dry ground, including when revisiting a surveyed world.
+            for (int i = originalCount; i < plans.Count; i++)
+            {
+                var plan = plans[i];
+                if (!placement.TryReserve(plan.InitialPosition, plan.ClearanceRadius, out plan.Position))
+                    return false;
+            }
             return true;
         }
 
@@ -414,6 +549,13 @@ namespace Combat.Manager
                     : _spaceObjectFactory.CreatePlanetaryFloatingRock(position, size, floatingRockColor),
                 ObjectiveType.ShipWreck => _spaceObjectFactory.CreatePlanetaryShipWreck(plan.Sprite, position, rotation,
                     plan.AngularVelocity, size, defaultColor),
+                ObjectiveType.SulfurStation or ObjectiveType.SulfurRelay or ObjectiveType.SulfurLaboratory or
+                    ObjectiveType.VolcanicBeacon or ObjectiveType.GeothermalStation =>
+                    _spaceObjectFactory.CreatePlanetaryShipWreck(plan.Sprite, position, rotation, 0f, size, Color.white),
+                ObjectiveType.SulfurFormation or ObjectiveType.SulfurFumaroles =>
+                    _spaceObjectFactory.CreatePlanetaryShipWreck(plan.Sprite, position, rotation, 0f, size, new Color(0.90f, 0.88f, 0.84f)),
+                ObjectiveType.SulfurCrater => CreateSulfurCrater(position, rotation, size, surfaceColors.Volcano,
+                    _exploration.GetSulfurGeologyVariant(objective)),
                 ObjectiveType.Minerals => solid
                     ? _spaceObjectFactory.CreatePlanetaryVolcano(position, rotation, size, surfaceColors.Volcano)
                     : _spaceObjectFactory.CreatePlanetaryVortex(position, size, _exploration.GetGasCloudColor(objective.Id)),
@@ -424,6 +566,11 @@ namespace Combat.Manager
             };
             if (station.View is MonoBehaviour view)
             {
+                if (objective.Type is (ObjectiveType.SulfurStation or ObjectiveType.SulfurFormation or ObjectiveType.SulfurFumaroles or
+                    ObjectiveType.SulfurRelay or ObjectiveType.SulfurLaboratory or ObjectiveType.VolcanicBeacon or ObjectiveType.GeothermalStation) &&
+                    view.GetComponentInChildren<SpriteRenderer>() is { } salvage)
+                    SetPaintedSpriteMaterial(station, salvage, objective, volcanicGround);
+
                 if (objective.Type == ObjectiveType.Meteorite && view.GetComponentInChildren<AsteroidView>() is { } rock)
                 {
                     if (_exploration.IsAsteroidBelt)
@@ -453,6 +600,71 @@ namespace Combat.Manager
             _planetBackground?.ObjectiveVisuals?.Apply(station, objective, volcanicGround);
             station.AddTrigger(new PlayerDockingAction(_messenger, objective.Id));
             return station;
+        }
+
+        private SpaceObject CreateSulfurCrater(Vector2 position, float rotation, float size, Color color, int variant)
+        {
+            var crater = _spaceObjectFactory.CreatePlanetaryCrater2(position, rotation, size, color);
+            var material = _planetBackground?.CreateVolcanicCraterMaterial(0.53f);
+            if (material != null)
+            {
+                material.SetFloat("_SulfurRim", 1f);
+                material.SetFloat("_SulfurShape", variant);
+                SetEnvironmentMaterial(crater, material);
+                crater.AddResource(Disposable.Create(() => UnityEngine.Object.Destroy(material)));
+            }
+            return crater;
+        }
+
+        private static void SetPaintedSpriteMaterial(SpaceObject station, SpriteRenderer renderer, ObjectiveInfo objective,
+            MaterialPropertyBlock volcanicGround)
+        {
+            bool groundLaboratory = objective.Type == ObjectiveType.SulfurLaboratory && volcanicGround != null;
+            string shaderPath = objective.Type switch
+            {
+                ObjectiveType.SulfurFumaroles => "Materials/SulfurFumaroles",
+                ObjectiveType.SulfurLaboratory when groundLaboratory => "Materials/SulfurLaboratoryDust",
+                _ => null
+            };
+            Material effect = null;
+            MaterialPropertyBlock originalProperties = null;
+            if (shaderPath != null)
+            {
+                var shader = Resources.Load<Shader>(shaderPath);
+                if (shader != null && shader.isSupported)
+                {
+                    effect = new Material(shader);
+                    if (groundLaboratory)
+                    {
+                        originalProperties = new MaterialPropertyBlock();
+                        renderer.GetPropertyBlock(originalProperties);
+                        renderer.SetPropertyBlock(volcanicGround);
+                    }
+                    else
+                    {
+                        effect.SetVector("_FumaroleTiming", new Vector4(SulfurSurvey.FumaroleOffset(objective.Seed),
+                            SulfurSurvey.FumaroleCycle, SulfurSurvey.FumaroleBurst, 0f));
+                    }
+                }
+            }
+            var material = effect != null ? effect : Resources.Load<Material>("Materials/Default");
+            if (material == null)
+                return;
+
+            // The painted sprites include their own surface detail.
+            var original = renderer.sharedMaterial;
+            renderer.sharedMaterial = material;
+            station.AddResource(Disposable.Create(() =>
+            {
+                if (renderer != null)
+                {
+                    renderer.sharedMaterial = original;
+                    if (originalProperties != null)
+                        renderer.SetPropertyBlock(originalProperties);
+                }
+                if (effect != null)
+                    UnityEngine.Object.Destroy(effect);
+            }));
         }
 
         private static Color TintRock(Color original, Color? localGround, float amount)
@@ -574,7 +786,7 @@ namespace Combat.Manager
                     float distance = innerRadius + clearance + 25f * Mathf.Pow(random.NextFloat(), 1.6f);
                     var position = center + RotationHelpers.Direction(360f * random.NextFloat()) * distance;
                     position = new Vector2(Mathf.Repeat(position.x, area.x), Mathf.Repeat(position.y, area.y));
-                    if (occupied.Any(site => AsteroidSiteOverlaps(position, site.Position, area, clearance + site.Radius)))
+                    if (occupied.Any(site => SitesOverlap(position, site.Position, area, clearance + site.Radius)))
                         continue;
 
                     var asteroid = _spaceObjectFactory.CreateAsteroid(position, Vector2.zero, size, size * size * 5f,
@@ -588,7 +800,7 @@ namespace Combat.Manager
             }
         }
 
-        private static bool AsteroidSiteOverlaps(Vector2 first, Vector2 second, Vector2 area, float distance)
+        private static bool SitesOverlap(Vector2 first, Vector2 second, Vector2 area, float distance)
         {
             var delta = first - second;
             delta.x = Mathf.Repeat(delta.x + area.x * 0.5f, area.x) - area.x * 0.5f;
@@ -615,11 +827,11 @@ namespace Combat.Manager
                 switch (type)
                 {
                     case ExplorationData.EnvironmentObjectType.SmallCrater:
-                        SetVolcanicCraterMaterial(_spaceObjectFactory.CreatePlanetaryCrater(position, rotation, size, color),
+                        SetEnvironmentMaterial(_spaceObjectFactory.CreatePlanetaryCrater(position, rotation, size, color),
                             _smallVolcanicCraterMaterial);
                         break;
                     case ExplorationData.EnvironmentObjectType.BigCrater:
-                        SetVolcanicCraterMaterial(_spaceObjectFactory.CreatePlanetaryCrater2(position, rotation, size, color),
+                        SetEnvironmentMaterial(_spaceObjectFactory.CreatePlanetaryCrater2(position, rotation, size, color),
                             _largeVolcanicCraterMaterial);
                         break;
                     case ExplorationData.EnvironmentObjectType.GasCloud:
@@ -630,18 +842,72 @@ namespace Combat.Manager
             }
         }
 
-        private static void SetVolcanicCraterMaterial(SpaceObject crater, Material material)
+        private void CreateSulfurClouds(int seed, List<ObjectivePlan> plans)
         {
-            if (material == null || crater.View is not MonoBehaviour view ||
+            const int cloudCount = 44;
+            const float launchClearance = 32f;
+            const float dockingClearance = 10f;
+            var area = new Vector2(_scene.Settings.AreaWidth, _scene.Settings.AreaHeight);
+            var random = new System.Random(seed);
+            // Completed and hidden objectives reserve the same space on every sortie.
+            var occupied = plans.Select(plan => (plan.Position, Radius: plan.ClearanceRadius + dockingClearance)).ToList();
+            occupied.Add((Vector2.zero, launchClearance));
+            bool hasVents = _planetBackground?.HasMagma == true;
+            float dps = Mathf.Clamp(_database.ExplorationSettings.GasCloudDPS(_exploration.Level) * 0.18f, 2f, 12f);
+            var shader = Resources.Load<Shader>("Materials/SulfurCloud");
+            // Animate the original image with full-range UVs, independent of the packed gas-cloud sprite.
+            var texture = Resources.Load<Texture2D>("Textures/Effects/CloudWhite");
+            if (shader != null && shader.isSupported && texture != null)
+            {
+                _sulfurCloudMaterial = new Material(shader) { name = "Sulfur cloud" };
+                _sulfurCloudSprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height),
+                    new Vector2(0.5f, 0.5f), texture.width, 0, SpriteMeshType.FullRect);
+            }
+
+            int placed = 0;
+            for (int attempt = 0; attempt < 1800 && placed < cloudCount; attempt++)
+            {
+                var position = placed == 0 && attempt < 128
+                    ? RotationHelpers.Direction(360f * random.NextFloat()) * Mathf.Lerp(54f, 84f, random.NextFloat())
+                    : new Vector2(random.NextFloat() - 0.5f, random.NextFloat() - 0.5f) * area;
+                if (hasVents && !_planetBackground.IsSulfurVent(position))
+                    continue;
+
+                float radius = Mathf.Lerp(16f, 23f, random.NextFloat());
+                float clearance = 1.1f * radius;
+                if (occupied.Any(site => SitesOverlap(position, site.Position, area, clearance + site.Radius)))
+                    continue;
+
+                var tint = Color.Lerp(new Color(1f, 0.98f, 0.86f, 0.93f), new Color(1f, 0.93f, 0.72f, 0.98f),
+                    random.NextFloat());
+                var cloud = _spaceObjectFactory.CreatePlanetaryGasCloud(position, 360f * random.NextFloat(),
+                    random.NextFloatSigned() * 0.45f, 2f * radius, tint, dps);
+                SetEnvironmentMaterial(cloud, _sulfurCloudMaterial, _sulfurCloudSprite);
+                occupied.Add((position, clearance));
+                placed++;
+            }
+        }
+
+        private static void SetEnvironmentMaterial(SpaceObject unit, Material material, Sprite sprite = null)
+        {
+            if (material == null || unit.View is not MonoBehaviour view ||
                 view.GetComponentInChildren<SpriteRenderer>() is not { } renderer)
                 return;
 
             var original = renderer.sharedMaterial;
+            var originalSprite = renderer.sprite;
+            bool replaceSprite = sprite != null;
             renderer.sharedMaterial = material;
-            crater.AddResource(Disposable.Create(() =>
+            if (replaceSprite)
+                renderer.sprite = sprite;
+
+            unit.AddResource(Disposable.Create(() =>
             {
-                if (renderer != null)
-                    renderer.sharedMaterial = original;
+                if (renderer == null)
+                    return;
+                renderer.sharedMaterial = original;
+                if (replaceSprite)
+                    renderer.sprite = originalSprite;
             }));
         }
 
@@ -652,6 +918,9 @@ namespace Combat.Manager
         private Shader _asteroidBeltRockShader;
         private Material _smallVolcanicCraterMaterial;
         private Material _largeVolcanicCraterMaterial;
+        private Material _sulfurCloudMaterial;
+        private Sprite _sulfurCloudSprite;
+        private ObjectivePlan _hiddenObjective;
         private readonly IMessenger _messenger;
         private readonly Dictionary<int, IUnit> _objectives = new Dictionary<int, IUnit>();
         private readonly List<IUnit> _sceneObjects = new List<IUnit>();

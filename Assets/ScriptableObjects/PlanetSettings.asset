@@ -30,6 +30,7 @@ MonoBehaviour:
   _lavaOceanGlow: {fileID: 21300000, guid: 01a2617427b771cf82c23338316e50ee, type: 3}
   _cooledVolcanicPlanet: {fileID: 21300000, guid: 01a2617427b77b639d88fd4f2d2985d8, type: 3}
   _cooledVolcanicGlow: {fileID: 21300000, guid: 01a2617427b77cbfa84f7df11dc5d344, type: 3}
+  _sulfurPlanet: {fileID: 21300000, guid: 1019d4f4cf4d4756a83de731a1b0304d, type: 3}
   _planetLighting: {fileID: 2100000, guid: 01a26188c4597c96980c91f0ecfdfec1, type: 2}
   _terranPlanets:
   - {fileID: 21300000, guid: a1c68e3a68fb40748a6497a6653d7969, type: 3}

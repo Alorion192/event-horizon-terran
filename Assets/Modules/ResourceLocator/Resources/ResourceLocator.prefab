@@ -417,6 +417,8 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 2a30bd271f1164441946e605225e0239, type: 3}
   - {fileID: 21300000, guid: 5a56700ddc6841f4faf2d2146535ebfb, type: 3}
   - {fileID: 21300000, guid: cace53abf4889654da2d21927d0fcf82, type: 3}
+  - {fileID: 21300000, guid: 5237ce8a1c704bd683b02ee4b34afce6, type: 3}
+  - {fileID: 21300000, guid: c6a40e0512924ed19e4027ab3d38000d, type: 3}
   _satelliteSprites:
   - {fileID: 21300000, guid: 45ab3a8e5a440644599e3d68d7a0240d, type: 3}
   - {fileID: 21300000, guid: 3f7da4510520a2047978d555ed779d10, type: 3}

@@ -53,6 +53,7 @@ namespace Combat.Background
                     InitializeInfectedMaterial(resourceLocator);
                     break;
                 case PlanetType.Barren:
+                case PlanetType.Sulfur:
                     InitializeBarrenMaterial(resourceLocator);
                     break;
                 case PlanetType.Terran:
@@ -69,7 +70,7 @@ namespace Combat.Background
             if (_objectiveVisualProfiles != null)
             {
                 ObjectiveVisuals = Array.Find(_objectiveVisualProfiles, profile => profile != null && profile.Matches(planet));
-                if (ObjectiveVisuals == null && HasMagma)
+                if (ObjectiveVisuals == null && planet.HasVolcanicSurface && HasMagma)
                     ObjectiveVisuals = Array.Find(_objectiveVisualProfiles, profile => profile != null && profile.AppliesToVolcanicSurfaces);
             }
         }
@@ -114,12 +115,13 @@ namespace Combat.Background
 
         private void InitializeBarrenMaterial(IResourceLocator resourceLocator)
         {
-            if (_planet.VolcanicBiome is { } biome && _volcanicSurfaceShader != null && _volcanicSurfaceShader.isSupported)
+            var surface = _planet.Type == PlanetType.Sulfur ? RockyTerrainStyle.SulfurFields : _planet.VolcanicBiome;
+            if (surface is { } biome && _volcanicSurfaceShader != null && _volcanicSurfaceShader.isSupported)
             {
                 try
                 {
                     _volcanicCamera = GetComponentInParent<UnityEngine.Camera>();
-                    _volcanicUvScale = biome == VolcanicBiome.LavaOcean ? LavaOceanUvScale : VolcanicUvScale;
+                    _volcanicUvScale = biome == RockyTerrainStyle.LavaOcean ? LavaOceanUvScale : VolcanicUvScale;
                     _volcanicTexture = VolcanicSurfaceTextureBuilder.Build(_planet.Seed, biome, out _volcanicSpawnMask);
                     _volcanicMaterial = new Material(_volcanicSurfaceShader)
                     {
@@ -127,7 +129,7 @@ namespace Combat.Background
                         mainTexture = _volcanicTexture,
                         mainTextureScale = Vector2.one * _volcanicUvScale
                     };
-                    var (rock, lava) = VolcanicSurfaceStyle.GetTints(_planet.Seed);
+                    var (rock, lava) = VolcanicSurfaceStyle.GetTints(_planet.Seed, biome);
                     _volcanicMaterial.SetTexture("_RockDetail", _volcanicRockTexture);
                     _volcanicMaterial.SetColor("_RockTint", rock);
                     _volcanicMaterial.SetColor("_LavaTint", lava);
@@ -339,6 +341,7 @@ namespace Combat.Background
                     UpdateInfectedMaterial();
                     break;
                 case PlanetType.Barren:
+                case PlanetType.Sulfur:
                     UpdateBarrenMaterial();
                     break;
                 case PlanetType.Terran:
@@ -382,6 +385,18 @@ namespace Combat.Background
         private Vector4 VolcanicTerrainUv => new Vector4(
             1f / _terranTexturePeriod.x, 1f / _terranTexturePeriod.y, _volcanicUvScale * 0.5f, _volcanicUvScale * 0.5f);
 
+        internal bool IsSulfurVent(Vector2 position)
+        {
+            if (_planet.Type != PlanetType.Sulfur || !HasVolcanicTerrainMapping)
+                return false;
+
+            var uv = VolcanicTerrainUv;
+            const int size = VolcanicSurfaceTextureBuilder.SpawnMaskSize;
+            int x = Mathf.FloorToInt(Mathf.Repeat(position.x * uv.x + uv.z, 1f) * size) % size;
+            int y = Mathf.FloorToInt(Mathf.Repeat(position.y * uv.y + uv.w, 1f) * size) % size;
+            return _volcanicSpawnMask[y * size + x] != 0;
+        }
+
         internal MaterialPropertyBlock CreateVolcanicGroundProperties()
         {
             if (!HasVolcanicTerrainMapping)
@@ -410,6 +425,7 @@ namespace Combat.Background
             material.SetColor("_RockTint", _volcanicMaterial.GetColor("_RockTint"));
             material.SetVector("_TerrainUV", VolcanicTerrainUv);
             material.SetFloat("_CraterRadius", radius);
+            material.SetFloat("_SulfurTerrain", _planet.Type == PlanetType.Sulfur ? 1f : 0f);
             return material;
         }
 
@@ -428,7 +444,7 @@ namespace Combat.Background
             {
                 // A larger tile gives wide objectives more dry ground if the default layout is too tight.
                 SetSurfacePeriod(_volcanicMaterial, area, _volcanicUvScale, singleTile: dryTerrain);
-                if (_planet.VolcanicBiome == VolcanicBiome.LavaOcean)
+                if (_planet.VolcanicBiome == RockyTerrainStyle.LavaOcean)
                 {
                     // Keep the bubbles the same size in the world and repeat them across each terrain tile seam.
                     var cells = _terranTexturePeriod / LavaBubbleSpacing;

@@ -19,6 +19,7 @@ namespace Game.Exploration
         Terran,
         Asteroids,
         Infected,
+        Sulfur,
     }
 
     public static class PlanetTypeExtensions
@@ -43,10 +44,12 @@ namespace Game.Exploration
             var random =  _random.CreateRandom(Seed);
 
             Type = GetPlanetType(index, star.Id, random);
+            if (Type == PlanetType.Barren && IsSulfurWorld())
+                Type = PlanetType.Sulfur;
             Size = GetPlanetSize(Type, random);
             Level = star.Level;
             Faction = Type == PlanetType.Infected ? database.ExplorationSettings.InfectedPlanetFaction : star.Region.Faction;
-            TotalObjectives = random.Range(8,16);
+            TotalObjectives = random.Range(8,16) + SulfurGeologySites + SurveySites;
             Color = Type == PlanetType.Infected ? GetInfectedPlanetColor(random) : GetPlanetColor(random);
         }
 
@@ -76,6 +79,19 @@ namespace Game.Exploration
 
             return size * 0.7f;
         }
+
+        private bool IsSulfurWorld()
+        {
+            if (IsVolcanicSeed(Seed) || TerranEcosystemStateSelector.HashSeed(unchecked(Seed + 39293)) % 8u != 0u)
+                return false;
+
+            // Existing exploration bits describe the old objective layout. Keep that layout on visited worlds.
+            uint data = _session.StarMap.GetPlanetData(StarId, Index);
+            return data == 0u || (data & SulfurSurveyFlag) != 0u;
+        }
+
+        private static bool IsVolcanicSeed(int seed) =>
+            TerranEcosystemStateSelector.HashSeed(unchecked(seed + 57689)) % 4u == 0u;
 
         private static Color GetPlanetColor(System.Random random)
         {
@@ -109,20 +125,31 @@ namespace Game.Exploration
         public int Index { get; private set; }
         public int StarId { get; private set; }
         public PlanetType Type { get; private set; }
-        public bool HasVolcanicSurface => Type == PlanetType.Barren &&
-            TerranEcosystemStateSelector.HashSeed(unchecked(Seed + 57689)) % 4u == 0u;
-        internal VolcanicBiome? VolcanicBiome => HasVolcanicSurface ? VolcanicSurfaceStyle.SelectBiome(Seed) : null;
+        public bool HasVolcanicSurface => Type == PlanetType.Barren && IsVolcanicSeed(Seed);
+        internal RockyTerrainStyle? VolcanicBiome => HasVolcanicSurface ? VolcanicSurfaceStyle.SelectBiome(Seed) : null;
         public float Size { get; private set; }
         public Color Color { get; private set; }
         public int Level { get; private set; }
         public int Seed { get; private set; }
         public Faction Faction { get; private set; }
         public int TotalObjectives { get; private set; }
+        internal int SulfurGeologySites => Type == PlanetType.Sulfur ? 2 : 0;
+        internal int SurveySites
+        {
+            get
+            {
+                if (Type == PlanetType.Sulfur)
+                    return SulfurSurvey.HasLaboratory(Seed) ? 5 : 3;
+                return HasVolcanicSurface && VolcanicSurvey.HasGeothermalStation(Seed) ? 2 : 0;
+            }
+        }
 
         public void OnExplorationStarted()
         {
             var data = _session.StarMap.GetPlanetData(StarId, Index);
             data |= 0x80000000;
+            if (Type == PlanetType.Sulfur)
+                data |= SulfurSurveyFlag;
             _session.StarMap.SetPlanetData(StarId, Index, data);
         }
 
@@ -181,5 +208,6 @@ namespace Game.Exploration
 
         public const int RequiredFuel = 10;
         public const int InfectedPlanetId = 666;
+        private const uint SulfurSurveyFlag = 1u << 30;
     }
 }

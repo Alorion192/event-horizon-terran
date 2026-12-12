@@ -1,0 +1,14 @@
+{
+  "ItemType": 1,
+  "Id": 62054,
+  "Name": "$GeothermalRepairModule",
+  "Description": "$GeothermalRepairModuleDescription",
+  "DisplayCategory": 2,
+  "Availability": 5,
+  "ComponentStatsId": 62054,
+  "Faction": -1,
+  "Level": 35,
+  "Icon": "geothermal_repair_module",
+  "Layout": "1",
+  "CellType": "2"
+}

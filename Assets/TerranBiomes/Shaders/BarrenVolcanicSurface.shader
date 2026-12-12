@@ -22,6 +22,7 @@ Shader "EventHorizon/Volcanic Barren Surface"
             #pragma target 2.5
             #include "UnityCG.cginc"
             #include "VolcanicLavaColor.cginc"
+            #include "VolcanicGroundColor.cginc"
 
             sampler2D _MainTex;
             sampler2D _RockDetail;
@@ -131,23 +132,6 @@ Shader "EventHorizon/Volcanic Barren Surface"
                     lerp(0.60h, 1.13h, smoothstep(0.075h, 0.25h, grain));
             }
 
-            half OceanHeatField(float2 uv)
-            {
-                // Wrap the corner samples along with the terrain atlas so the current crosses its seam.
-                const float2 tiling = float2(9.0, 11.0);
-                float2 grid = frac(uv) * tiling;
-                float2 cell = floor(grid);
-                float2 blend = frac(grid);
-                blend *= blend * (3.0 - 2.0 * blend);
-                float2 neighbor = cell + 1.0;
-                neighbor -= tiling * step(tiling, neighbor);
-                float4 corners = float4(cell.x, neighbor.x, cell.x, neighbor.x) +
-                    37.0 * float4(cell.yy, neighbor.yy);
-                float4 values = frac(corners * 0.103107 + 0.173);
-                values = frac(values * (33.33 + values) * (1.73 + values));
-                return lerp(lerp(values.x, values.y, blend.x), lerp(values.z, values.w, blend.x), blend.y);
-            }
-
             half3 ShadeLavaOcean(float2 uv, half edge, half grain, half coarse, half3 rock, half3 cooled)
             {
                 const half3 luminance = half3(0.25h, 0.60h, 0.15h);
@@ -157,37 +141,38 @@ Shader "EventHorizon/Volcanic Barren Surface"
                 half plates = smoothstep(0.13h, 0.25h, broadGrain);
                 half clumps = lerp(coarse, grain, 0.68h);
                 half exposed = smoothstep(0.082h, 0.245h, clumps);
-                half crust = smoothstep(0.138h, 0.277h, clumps + plates * 0.038h) * lerp(0.91h, 0.73h, depth);
+                float2 bend = (basin.rg - half2(0.19h, 0.14h)) * 0.59;
+                float2 currentTravel = frac(_Time.y * float2(0.018, -0.012));
+                half current = OceanHeatField(uv + bend * 0.51 + currentTravel);
+                half crust = smoothstep(0.137h, 0.267h, clumps + plates * 0.029h + (0.49h - current) * 0.10h) *
+                    lerp(0.91h, 0.75h, depth);
                 half openLava = smoothstep(0.59h, 0.75h, edge) * (1.0h - crust);
                 float2 bubbleOffset;
                 half bubbleRelief;
                 half bubbleHeat;
                 LavaBubbleMotion(uv, grain, coarse, openLava, bubbleOffset, bubbleRelief, bubbleHeat);
 
-                // Drift broad hot pockets around the underlying relief, underneath the finer shimmer.
+                // Finer eddies break up the broad current and carry the glow around cooling fragments.
                 float2 moltenUv = uv + bubbleOffset;
-                float2 bend = (basin.rg - half2(0.19h, 0.14h)) * 0.46;
-                float2 currentTravel = frac(_Time.y * float2(0.018, -0.012));
-                half current = smoothstep(0.33h, 0.81h, OceanHeatField(moltenUv + bend * 0.36 + currentTravel));
-                half currentHeat = openLava * (1.0h - 0.43h * crust) * lerp(-0.115h, 0.40h, current);
-                half heat = saturate(0.13h + exposed * 0.46h + currentHeat + bubbleHeat);
-                half3 magma = RiftLavaColor(heat) *
-                    lerp(0.60h, 0.95h, exposed * 0.76h + depth * 0.24h);
-
                 float2 drift = frac(_Time.y * float2(0.012, -0.009));
                 float2 eddies = frac(_Time.y * float2(-0.019, 0.014));
+                half swirl = OceanHeatField(moltenUv.yx * 2.0 - bend.yx * 0.48 + eddies + float2(0.23, 0.71));
+                half flowHeat = lerp(current, swirl, 0.29h);
+                half hotCurrent = smoothstep(0.39h, 0.76h, flowHeat);
                 half driftGrain = dot(tex2D(_RockDetail, moltenUv * 4.0 + bend + drift + float2(0.34, 0.71)).rgb, luminance);
                 half fineGrain = dot(tex2D(_RockDetail, moltenUv.yx * 9.0 - bend.yx + eddies + float2(0.46, 0.10)).rgb, luminance);
                 half flicker = smoothstep(0.092h, 0.245h, lerp(driftGrain, fineGrain, 0.32h));
                 half embers = smoothstep(0.146h, 0.265h, driftGrain) * smoothstep(0.10h, 0.235h, fineGrain);
-                half liquid = smoothstep(0.536h, 0.70h, edge) * (1.0h - crust) * lerp(1.0h, 0.61h, plates);
-                magma *= 1.0h + bubbleRelief + liquid * lerp(-0.13h, 0.16h, flicker);
-                magma += half3(0.14h, 0.103h, 0.035h) * (embers * liquid);
-                // Tint the existing heat ramp. The basalt and crust keep their original shading.
-                half3 palette = _LavaTint.rgb / half3(0.99h, 0.46h, 0.165h);
-                half hottest = smoothstep(0.64h, 0.95h, heat);
-                magma *= lerp(palette, half3(1.0h, 1.0h, 1.0h), hottest * 0.26h);
-                half3 raft = cooled * lerp(0.63h, 0.87h, exposed);
+                half folds = (1.0h - smoothstep(0.009h, 0.044h, abs(flowHeat - 0.64h + (driftGrain - 0.17h) * 0.20h))) *
+                    smoothstep(0.30h, 0.72h, swirl);
+                half bank = smoothstep(0.504h, 0.542h, edge) * (1.0h - smoothstep(0.558h, 0.648h, edge));
+                // Folds and bubbles are hotter than the body of the current.
+                half heat = saturate(0.105h + 0.085h * depth + 0.195h * exposed + 0.34h * hotCurrent +
+                    openLava * (0.14h * embers + 0.38h * folds) + 0.14h * bank * flicker + bubbleHeat);
+                half3 magma = ColorizeLavaOcean(heat, _LavaTint.rgb);
+                half intensity = 1.0h + bubbleRelief + openLava * lerp(-0.12h, 0.085h, flicker);
+                magma *= min(intensity, rcp(magma.r));
+                half3 raft = cooled * half3(0.74h, 0.68h, 0.63h) + half3(0.046h, 0.008h, 0.004h) * hotCurrent;
                 half3 ocean = lerp(magma, raft, crust);
 
                 // A short apron of cooled scoria fades into the liquid. Small hot flecks break up the contact line.
@@ -196,8 +181,25 @@ Shader "EventHorizon/Volcanic Barren Surface"
                 half scoria = smoothstep(0.098h, 0.245h, lerp(clumps, broadGrain, 0.30h));
                 ocean = lerp(ocean, raft * 0.88h, wash * (0.26h + 0.41h * scoria));
                 half contact = smoothstep(0.501h, 0.519h, edge) * (1.0h - smoothstep(0.534h, 0.566h, edge));
-                ocean += half3(0.21h, 0.105h, 0.031h) * palette * contact * flicker * (0.28h + embers * 0.72h);
+                ocean += half3(0.23h, 0.061h, 0.016h) * contact * flicker * (0.28h + embers * 0.72h);
                 return lerp(rock, ocean, smoothstep(0.49h, 0.546h, edge));
+            }
+
+            half3 ShadeSulfurFields(float2 uv, half edge, half grain, half3 rock)
+            {
+                const half3 luminance = half3(0.25h, 0.60h, 0.15h);
+                half vent = smoothstep(0.467h, 0.535h, edge);
+                rock = lerp(rock, half3(0.062h, 0.066h, 0.069h) * (0.78h + grain), vent);
+
+                // Drift layered vapor downwind from the same fractures that anchor the vent mouths.
+                half wisps = dot(tex2D(_RockDetail, uv * 6.0 + frac(_Time.y * float2(-0.027, 0.019))).rgb, luminance);
+                float2 wind = float2(0.014, -0.021) * (0.61 + 2.4 * wisps);
+                float2 eddies = (wisps - 0.18h) * float2(0.020, 0.013);
+                half nearGas = smoothstep(0.415h, 0.523h, tex2D(_MainTex, uv - wind * 0.37 + eddies).a);
+                half farGas = smoothstep(0.423h, 0.551h, tex2D(_MainTex, uv - wind + eddies * 1.3).a);
+                half turbulence = lerp(0.48h, 1.0h, smoothstep(0.086h, 0.26h, wisps));
+                half vapor = (nearGas * 0.46h + farGas * 0.25h + vent * 0.16h) * turbulence;
+                return lerp(rock, half3(0.66h, 0.66h, 0.56h), vapor);
             }
 
             fixed4 frag(Varyings input) : SV_Target
@@ -207,13 +209,15 @@ Shader "EventHorizon/Volcanic Barren Surface"
                 half3 coarse = tex2D(_RockDetail, input.uv * 3.0).rgb;
                 half3 fine = tex2D(_RockDetail, input.uv.yx * 7.0 + float2(0.29, 0.64)).rgb;
                 const half3 luminance = half3(0.25h, 0.60h, 0.15h);
-                half rockLight = dot(surface.rgb, luminance);
-                half3 crust = lerp(coarse, fine, 0.32h) * (0.40h + 3.35h * rockLight);
-                half3 rock = lerp(surface.rgb, crust, 0.77h) * _RockTint.rgb;
+                bool sulfur = _VolcanicBiome > 2.5h;
+                half3 rock = ShadeVolcanicRock(surface.rgb, coarse, fine, _RockTint.rgb, sulfur);
 
                 half grain = dot(fine, luminance);
                 // Bound the edge noise so the CPU placement mask also covers filtered lava banks.
                 half edge = surface.a + (min(grain, 0.54h) - 0.17h) * 0.40h;
+                if (sulfur)
+                    return fixed4(ShadeSulfurFields(input.uv, edge, grain, rock), 1.0h);
+
                 half feather = clamp(0.5h * fwidth(edge), 0.006h, 0.055h);
                 half lavaCover = smoothstep(0.5h - feather, 0.5h + feather, edge);
                 half warmRim = smoothstep(0.32h, 0.54h, edge);

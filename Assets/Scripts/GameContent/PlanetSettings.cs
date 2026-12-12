@@ -18,6 +18,7 @@ namespace GameContent
         [SerializeField] private Sprite _lavaOceanGlow;
         [SerializeField] private Sprite _cooledVolcanicPlanet;
         [SerializeField] private Sprite _cooledVolcanicGlow;
+        [SerializeField] private Sprite _sulfurPlanet;
         [SerializeField] private Material _planetLighting;
         [SerializeField] private Sprite[] _terranPlanets;
 
@@ -45,6 +46,7 @@ namespace GameContent
                 material.SetTexture("_GlowTex", Texture2D.blackTexture);
             }
             material.SetColor("_LavaPalette", glow != null ? lava : Color.clear);
+            material.SetFloat("_LavaOcean", glow != null && image == _lavaOceanPlanet ? 1f : 0f);
 
             var sun = towardStar.sqrMagnitude > 0.001f ? towardStar.normalized : new Vector2(-0.80f, 0.60f);
             var light = new Vector3(sun.x * 0.83f, sun.y * 0.83f, 0.56f).normalized;
@@ -55,6 +57,7 @@ namespace GameContent
                 PlanetType.Terran => new Color(0.26f, 0.55f, 0.90f, 0.32f),
                 PlanetType.Gas => new Color(0.78f, 0.64f, 0.49f, 0.22f),
                 PlanetType.Infected => new Color(0.56f, 0.43f, 0.68f, 0.21f),
+                PlanetType.Sulfur => new Color(0.68f, 0.61f, 0.35f, 0.16f),
                 _ => planet.HasVolcanicSurface ? new Color(0.69f, 0.24f, 0.10f, 0.13f) : new Color(0.54f, 0.47f, 0.40f, 0.10f)
             };
             material.SetColor("_Atmosphere", atmosphere);
@@ -71,14 +74,19 @@ namespace GameContent
 
         internal (Sprite Image, Sprite Glow, Color ImageTint, Color GlowTint) GetPlanetSprites(Planet planet)
         {
+            if (planet.Type == PlanetType.Sulfur)
+            {
+                var (sulfurTint, _) = VolcanicSurfaceStyle.GetTints(planet.Seed, RockyTerrainStyle.SulfurFields);
+                return (GetPlanetImage(planet.Type, planet.Seed), null, sulfurTint, Color.clear);
+            }
             if (planet.VolcanicBiome is not { } biome)
                 return (GetPlanetImage(planet.Type, planet.Seed), null, Color.white, Color.white);
 
-            var (rockTint, lavaTint) = VolcanicSurfaceStyle.GetTints(planet.Seed);
+            var (rockTint, lavaTint) = VolcanicSurfaceStyle.GetTints(planet.Seed, biome);
             (Sprite image, Sprite glow) = biome switch
             {
-                VolcanicBiome.LavaOcean => (_lavaOceanPlanet, _lavaOceanGlow),
-                VolcanicBiome.CoolingCrust => (_cooledVolcanicPlanet, _cooledVolcanicGlow),
+                RockyTerrainStyle.LavaOcean => (_lavaOceanPlanet, _lavaOceanGlow),
+                RockyTerrainStyle.CoolingCrust => (_cooledVolcanicPlanet, _cooledVolcanicGlow),
                 _ => (null, null)
             };
             if (image == null && _volcanicPlanets is { Length: > 0 })
@@ -107,6 +115,8 @@ namespace GameContent
             {
                 case PlanetType.Infected:
                     return _infectedPlanet;
+                case PlanetType.Sulfur:
+                    return _sulfurPlanet != null ? _sulfurPlanet : GetPlanetImage(PlanetType.Barren, seed);
                 case PlanetType.Barren:
                     return _barrenPlanets[Mathf.Abs(seed) % _barrenPlanets.Length];
                 case PlanetType.Gas:

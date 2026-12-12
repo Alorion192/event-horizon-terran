@@ -12244,6 +12244,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _cooldown: 5
   _progressImage: {fileID: 1162167255}
+  _statusLabel: {fileID: 1517059639}
 --- !u!114 &1917480759
 MonoBehaviour:
   m_ObjectHideFlags: 0

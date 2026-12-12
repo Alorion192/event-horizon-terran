@@ -8,6 +8,7 @@ Terran is a community fork of [Event Horizon](https://github.com/PavelZinchenko/
 
 - **Earth-like planets** have continental, island and winter landscapes. The planet seed sets the layout and the colors of the terrain, vegetation and water.
 - **Volcanic planets** feature lava rifts, oceans or cooling crust. Lava oceans have seed-based colors, drifting hot patches, bubbling lava and a narrow fringe of cooled rock along the shore.
+- **Sulfur planets** have corrosive gas clouds, fumaroles and rare research sites. Sulfur and volcanic surveys can yield exclusive ship modules.
 - **Asteroid belts** can be explored for ore-bearing rocks, containers and wrecks. Distant ice and layers of dust give the fields depth.
 - **Exploration sites** fit into the terrain. Targets that land in water or magma move to nearby dry ground and keep their original loot.
 - **Battle scenery** can show a planet from the star system where the fight takes place.

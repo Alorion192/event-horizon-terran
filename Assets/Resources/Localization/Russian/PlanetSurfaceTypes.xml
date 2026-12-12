@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
     <string name="PlanetTypeBarrenVolcanic">Вулканическая</string>
+    <string name="PlanetTypeSulfur">Серная</string>
+    <string name="SulfurSampling">Отбор проб</string>
+    <string name="SulfurSamplingPaused">Выброс пара · ожидание</string>
+    <string name="SulfurRelayScan">Восстановление сигнала</string>
+    <string name="SulfurLaboratoryScan">Считывание архива</string>
+    <string name="SulfurLaboratoryLocated">Сигнал восстановлен. На радаре отмечен научный отсек.</string>
+    <string name="SulfurShieldCapacitor">Серный экранирующий конденсатор</string>
+    <string name="VolcanicBeaconScan">Восстановление маяка</string>
+    <string name="GeothermalStationScan">Считывание данных станции</string>
+    <string name="GeothermalStationLocated">Маяк восстановлен. Геотермальная станция отмечена на радаре.</string>
+    <string name="GeothermalRepairModule">Геотермальный ремонтный модуль</string>
+    <string name="GeothermalRepairModuleDescription">Пассивно восстанавливает корпус после короткой паузы без повреждений. Добывается на геотермальных станциях.</string>
 </resources>

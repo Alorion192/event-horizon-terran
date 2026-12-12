@@ -1,6 +1,7 @@
 ﻿using System;
 using DataModel.Technology;
 using Economy.Products;
+using GameServices.Database;
 using GameServices.Player;
 using GameServices.Research;
 using UnityEngine;
@@ -34,7 +35,7 @@ namespace Gui.Craft
 
         public void Initialize(ITechnology tech, int level)
         {
-			if (_itemQuality != CraftItemQuality.Common && !CanCraftImprovedItem(tech))
+            if (!tech.CanCraft() || (_itemQuality != CraftItemQuality.Common && !CanCraftImprovedItem(tech)))
             {
                 Cleanup();
                 _notAvailablePanel.gameObject.SetActive(true);
@@ -82,7 +83,7 @@ namespace Gui.Craft
 
         private bool TryConsumeResources()
         {
-            if (RequiredLevel > WorkshopLevel)
+            if (_technology == null || !_technology.CanCraft() || RequiredLevel > WorkshopLevel)
                 return false;
 
             var price = _technology.GetCraftPrice(_itemQuality)*_playerSkills.CraftingPriceScale;

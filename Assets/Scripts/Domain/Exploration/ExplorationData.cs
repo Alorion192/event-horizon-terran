@@ -9,6 +9,7 @@ using GameDatabase.Query;
 using GameDatabase.Model;
 using GameServices.Economy;
 using Session;
+using TerranBiomes.Procedural;
 using UnityEngine;
 using Zenject;
 
@@ -39,11 +40,14 @@ namespace Game.Exploration
 		public int Level => _planet.Level;
 		public Color PlanetColor => _planet.Color;
         public bool IsAsteroidBelt => _planet.Type == PlanetType.Asteroids;
+        internal bool IsSulfurPlanet => _planet.Type == PlanetType.Sulfur;
         public bool HasSolidGround => _planet.Type is not (PlanetType.Gas or PlanetType.Asteroids);
+        internal int SulfurGeologySites => _planet.SulfurGeologySites;
+        internal int SurveySites => _planet.SurveySites;
 
         public EnvironmentObjectType GetEnvironmentObject(System.Random random)
         {
-            if (_planet.Type == PlanetType.Barren)
+            if (_planet.Type is PlanetType.Barren or PlanetType.Sulfur)
                 return random.Percentage(80) ? EnvironmentObjectType.SmallCrater : EnvironmentObjectType.BigCrater;
             if (_planet.Type == PlanetType.Gas)
                 return EnvironmentObjectType.GasCloud;
@@ -75,6 +79,19 @@ namespace Game.Exploration
             return ((_session.StarMap.GetPlanetData(_planet.StarId, _planet.Index) >> objective.Id) & 1) == 1;
         }
 
+        internal bool IsHidden(ObjectiveInfo objective) => (objective.Type is ObjectiveType.SulfurLaboratory or ObjectiveType.GeothermalStation) &&
+            !IsCompleted(Objectives[objective.Id - 1]);
+
+        internal int GetSulfurGeologyVariant(ObjectiveInfo objective)
+        {
+            uint hash = TerranEcosystemStateSelector.HashSeed(unchecked(Seed +
+                (objective.Type == ObjectiveType.SulfurCrater ? 45107 : 17257)));
+            int variant = (int)(hash % 3u);
+            if (objective.Id >= _planet.TotalObjectives - SurveySites)
+                variant = (variant + 1 + (int)((hash >> 8) & 1u)) % 3;
+            return variant;
+        }
+
         public void Complete(int objectiveId)
         {
             var value = _session.StarMap.GetPlanetData(_planet.StarId, _planet.Index) | (1u << objectiveId);
@@ -100,6 +117,7 @@ namespace Game.Exploration
                         case PlanetType.Terran: AddObjective(CreateTerranPlanetObjective(random, i)); break;
                         case PlanetType.Asteroids: AddObjective(CreateAsteroidBeltObjective(random, i)); break;
                         case PlanetType.Infected: AddObjective(CreateInfectedPlanetObjective(random, i)); break;
+                        case PlanetType.Sulfur: AddObjective(CreateSulfurObjective(random, i)); break;
                         default: throw new ArgumentException("Invalid planet type: " + _planet.Type);
                     }
                 }
@@ -120,6 +138,10 @@ namespace Game.Exploration
 
         private ObjectiveType CreateBarrenPlanetObjective(System.Random random, int id)
         {
+            int firstSurveySite = _planet.TotalObjectives - SurveySites;
+            if (id >= firstSurveySite)
+                return id == firstSurveySite ? ObjectiveType.VolcanicBeacon : ObjectiveType.GeothermalStation;
+
             var value = random.Next(100);
             if (value < 30) return ObjectiveType.Meteorite;
             if (value < 40) return ObjectiveType.MineralsRare;
@@ -170,6 +192,29 @@ namespace Game.Exploration
             if (value < 75) return ObjectiveType.ShipWreck;
             if (value < 95) return ObjectiveType.Container;
             return ObjectiveType.Hive;
+        }
+
+        private ObjectiveType CreateSulfurObjective(System.Random random, int id)
+        {
+            int firstGeologySite = _planet.TotalObjectives - SurveySites - SulfurGeologySites;
+            if (id >= firstGeologySite)
+            {
+                // Keep the first two geological IDs at their original offsets.
+                return (id - firstGeologySite) switch
+                {
+                    0 or 3 => ObjectiveType.SulfurFormation,
+                    1 or 4 => ObjectiveType.SulfurCrater,
+                    2 => ObjectiveType.SulfurFumaroles,
+                    5 => ObjectiveType.SulfurRelay,
+                    _ => ObjectiveType.SulfurLaboratory
+                };
+            }
+            return id switch
+            {
+                0 => ObjectiveType.SulfurStation,
+                1 => ObjectiveType.ShipWreck,
+                _ => random.Next(4) == 0 ? ObjectiveType.SulfurStation : ObjectiveType.ShipWreck
+            };
         }
 
         private void AddObjective(ObjectiveType type)
@@ -229,13 +274,24 @@ namespace Game.Exploration
                 case ObjectiveType.ShipWreck:
                     return _lootGenerator.GetShipWreckLoot(_planet.Faction, _planet.Level, objective.Seed);
                 case ObjectiveType.Outpost:
+                case ObjectiveType.SulfurStation:
                     return _lootGenerator.GetOutpostLoot(_planet.Faction, _planet.Level, objective.Seed);
                 case ObjectiveType.Hive:
                     return _lootGenerator.GetHiveLoot(_planet.Level, objective.Seed);
                 case ObjectiveType.Meteorite:
+                case ObjectiveType.SulfurCrater:
                     return _lootGenerator.GetMeteoriteLoot(_planet.Faction, _planet.Level, objective.Seed);
                 case ObjectiveType.Minerals:
+                case ObjectiveType.SulfurFormation:
+                case ObjectiveType.SulfurFumaroles:
                     return _lootGenerator.GetPlanetResources(_planet.Type, _planet.Faction, _planet.Level, objective.Seed);
+                case ObjectiveType.SulfurRelay:
+                case ObjectiveType.VolcanicBeacon:
+                    return Enumerable.Empty<IProduct>();
+                case ObjectiveType.SulfurLaboratory:
+                    return _lootGenerator.GetSulfurLaboratoryLoot(objective.Seed);
+                case ObjectiveType.GeothermalStation:
+                    return _lootGenerator.GetGeothermalStationLoot(objective.Seed);
                 case ObjectiveType.MineralsRare:
                     return _lootGenerator.GetPlanetRareResources(_planet.Type, _planet.Faction, _planet.Level, objective.Seed);
                 default:
@@ -408,6 +464,14 @@ namespace Game.Exploration
         Minerals,
         MineralsRare,
         Hive,
+        SulfurStation = 8,
+        SulfurFormation,
+        SulfurCrater,
+        SulfurFumaroles,
+        SulfurRelay,
+        SulfurLaboratory,
+        VolcanicBeacon,
+        GeothermalStation,
         // TODO: XmasBox,
     }
 

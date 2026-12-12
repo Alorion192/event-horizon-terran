@@ -203,6 +203,9 @@ namespace DataModel.Technology
 
         public override IProduct CreateItem(CraftItemQuality quality, System.Random random)
 	    {
+            if (!this.CanCraft())
+                throw new InvalidOperationException("This component is recovered through planetary exploration.");
+
 	        switch (quality)
 	        {
 	            case CraftItemQuality.Common:

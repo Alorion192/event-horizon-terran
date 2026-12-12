@@ -189,6 +189,35 @@ namespace GameServices.Economy
             return GetPlanetResources(planetType, faction, level, seed);
         }
 
+        internal IEnumerable<IProduct> GetSulfurLaboratoryLoot(int seed)
+        {
+            var random = new System.Random(seed);
+            yield return CommonProduct.Create(CreateArtifact(CommodityType.Artifacts), random.Next(1, 4));
+            foreach (var item in GetRecoveredModuleLoot(SulfurSurvey.RecoveredTechnologyId, random))
+                yield return item;
+        }
+
+        internal IEnumerable<IProduct> GetGeothermalStationLoot(int seed)
+        {
+            var random = new System.Random(seed);
+            yield return CommonProduct.Create(CreateArtifact(CommodityType.Artifacts), random.Next(1, 4));
+            yield return CommonProduct.Create(CreateArtifact(CommodityType.PreciousMetals), random.Next(2, 6));
+            foreach (var item in GetRecoveredModuleLoot(VolcanicSurvey.RepairTechnologyId, random))
+                yield return item;
+        }
+
+        private IEnumerable<IProduct> GetRecoveredModuleLoot(int technologyId, System.Random random)
+        {
+            if (_research.Technologies.Get(new ItemId<Technology>(technologyId)) is not
+                global::DataModel.Technology.ComponentTechnology technology)
+                yield break;
+
+            if (!_research.IsTechResearched(technology))
+                yield return CommonProduct.Create(_factory.CreateBlueprintItem(technology));
+            if (random.Next(4) == 0)
+                yield return CommonProduct.Create(_factory.CreateComponentItem(new ComponentInfo(technology.Component)));
+        }
+
         public IEnumerable<IProduct> GetContainerLoot(Faction faction, int level, int seed)
         {
             var random = new System.Random(seed);

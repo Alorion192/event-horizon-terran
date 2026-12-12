@@ -1,0 +1,9 @@
+{
+  "ItemType": 11,
+  "Id": 62053,
+  "Type": 1,
+  "EnergyRechargeRate": -0.65,
+  "ShieldPoints": 8.0,
+  "ShieldRechargeRate": 0.45,
+  "Weight": 50.0
+}

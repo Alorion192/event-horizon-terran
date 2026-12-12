@@ -1,0 +1,13 @@
+{
+  "ItemType": 1,
+  "Id": 62053,
+  "Name": "$SulfurShieldCapacitor",
+  "DisplayCategory": 2,
+  "Availability": 5,
+  "ComponentStatsId": 62053,
+  "Faction": -1,
+  "Level": 28,
+  "Icon": "sulfur_shield_capacitor",
+  "Layout": "1",
+  "CellType": "1"
+}

@@ -106,7 +106,8 @@ namespace Gui.Craft
 //			else
 //#endif
 			_technologyList.transform.InitializeElements<ViewModel.CraftListItem, ITechnology>(_technologies.All.ForWorkshop(_faction).
-                Where(_research.IsTechResearched), UpdateTechnology, _gameObjectFactory);
+                Where(_research.IsTechResearched),
+                UpdateTechnology, _gameObjectFactory);
 
             _techGroup.SetAllTogglesOff();
 
